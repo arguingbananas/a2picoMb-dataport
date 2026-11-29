@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""'Hello, Apple' with seagulls: a copy of a2kit's hello_apple.gif where the birds
+"""'Hello, Apple' with seagulls: a copy of a2kit's hello_apple.gif, titled A2PICO, where the birds
 of scene 3 and the one crossing the last scene are gulls: a body with head and tail, the bent
 gull wing (the "M"), a wing beat with a quick downstroke and slower upstroke, glides between
 bursts of flapping, depth (near gulls bigger and faster), and a little banking. Everything else
@@ -19,6 +19,15 @@ sys.path.insert(0, os.path.join(os.getcwd(), "examples"))
 import make_examples as mx                      # noqa: E402
 
 W, H = mx.W, mx.H
+TITLE = "A2PICO"                                # the opening's title (a2kit's says A2KIT)
+_centered = mx.centered
+
+
+def _title(d, y, text, size, fill=255):
+    _centered(d, y, TITLE if text == "A2KIT" else text, size, fill)
+
+
+mx.centered = _title                            # a2kit's silhouette_frame draws its title with this
 
 
 def wing_beat(t, phase, flaps=3, glide=5.0, rate=0.95):
