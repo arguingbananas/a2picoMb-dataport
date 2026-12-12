@@ -1,5 +1,6 @@
-# CI: host unit tests for mb_core, firmware builds for both audio backends, and the Core 1
-# read-latency check on each built ELF. See tests/README.md.
+# CI: host unit tests for mb_core, firmware builds for both audio backends and the data port build,
+# and the Core 1 read-latency check on each built ELF. See tests/README.md.
+# Actions and the Pico SDK are pinned to commits (a tag can be moved); Dependabot updates the actions.
 name: CI
 
 on:
@@ -15,23 +16,26 @@ jobs:
     name: mb_core host tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
       - run: make -C tests/host
 
   firmware:
-    name: firmware (${{ matrix.backend }})
+    name: firmware (${{ matrix.name }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        backend: [USB_DEVICE, BTSTACK]
+        include:
+          - { name: USB_DEVICE, backend: USB_DEVICE, dataport: "OFF" }
+          - { name: BTSTACK, backend: BTSTACK, dataport: "OFF" }
+          - { name: USB_DEVICE-DATAPORT, backend: USB_DEVICE, dataport: "ON" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
       - name: Pico SDK 2.2.0
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           repository: raspberrypi/pico-sdk
-          ref: 2.2.0
+          ref: a1438dff1d38bd9c65dbd693f0e5db4b9ae91779   # 2.2.0
           path: pico-sdk
           submodules: true
       - name: Toolchain
@@ -42,9 +46,9 @@ jobs:
         env:
           PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
         run: |
-          cmake -B build -DA2PICOMB_AUDIO_BACKEND=${{ matrix.backend }} -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DA2PICOMB_AUDIO_BACKEND=${{ matrix.backend }} -DA2PICOMB_DATAPORT=${{ matrix.dataport }} -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j "$(nproc)"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: "3.12"
       - name: Core 1 read latency
@@ -52,7 +56,7 @@ jobs:
         run: |
           pip install -r tests/timing/requirements.txt
           for elf in build/*.elf; do python tests/timing/read_latency.py "$elf"; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
-          name: firmware-${{ matrix.backend }}
+          name: firmware-${{ matrix.name }}
           path: build/*.uf2

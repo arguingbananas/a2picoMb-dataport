@@ -1,10 +1,13 @@
 cmake_minimum_required(VERSION 3.13...3.27)
 
-# Fetch upstream a2pico library
+# Fetch the a2pico library, pinned to a commit (a branch can move under a build).
+# The commit is upstream a2pico (oliverschmidt/a2pico 6cf1f40) plus the Lite W warm-restart fix
+# (oliverschmidt/a2pico#4, not merged yet), which keeps the card working after an update in place.
+# Once #4 is merged, pin the upstream commit that contains it instead.
 include(FetchContent)
 FetchContent_Declare(a2pico
-        GIT_REPOSITORY https://github.com/oliverschmidt/a2pico.git
-        GIT_TAG main
+        GIT_REPOSITORY https://github.com/arguingbananas/a2pico.git
+        GIT_TAG 23912576b159f6aef5b267f5171e439743d009e9   # fix/lite-w-warm-detect
         )
 FetchContent_MakeAvailable(a2pico)
 

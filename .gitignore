@@ -1,4 +1,6 @@
 build/
+build-*/
+build-*.log
 tests/host/test_mb_core
 tests/hardware/*.bin
 tests/hardware/*.o
