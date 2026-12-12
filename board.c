@@ -11,6 +11,9 @@
 
 #include "board.h"
 #include "mb_core.h"
+#if A2PICOMB_DATAPORT
+#include "dataport.h"
+#endif
 
 #define PHI0_CYCLES_PER_TICK 1
 
@@ -54,6 +57,9 @@ static void __time_critical_func(handler)(bool asserted) {
   if (asserted) {
     a2pico_irq(false);
     mb_core_reset();
+#if A2PICOMB_DATAPORT
+    dp_active = false;
+#endif
   } else {
     reset = true;
   }
@@ -91,6 +97,13 @@ void __time_critical_func(board)(void) {
           }
           continue;
         }
+#if A2PICOMB_DATAPORT
+        // Data port ID, and the claim on $C800 ($Cn10-$Cn3F): A7:A6 == 00
+        if ((offset & 0xC0) == 0) {
+          dp_id_access(offset, read);
+          continue;
+        }
+#endif
         // Unmapped ($Cn10-$Cn3F, $Cn90-$CFFE)
         if (!read) {
           // Drain and discard write data to prevent PIO RX FIFO deadlock
@@ -120,6 +133,34 @@ void __time_critical_func(board)(void) {
         }
       }
     }
+#if A2PICOMB_DATAPORT
+    // DEVSEL ($C0n0-$C0nF) or IOSTRB ($C800-$CFFF): the data port. Its address decoding stays in
+    // this branch (the empty asm stops the compiler hoisting it above the IOSEL test), so the
+    // Mockingboard path gains no instructions.
+    else {
+      uint32_t p = pico;
+      __asm__ volatile("" : "+r"(p));
+      uint32_t a = p & 0x0FFF;
+      if (p & RW_BIT) {
+        if (p & 0x0800) {                 // $C800-$CFFE: the window; $CFFF releases it
+          if (a != 0x0FFF) {
+            dp_window_read(a);
+          } else {
+            dp_active = false;
+          }
+        } else {                          // $C0n0-$C0nF: the registers
+          dp_devsel_read(a & 0xF);
+        }
+      } else {
+        uint32_t data = a2pico_getdata();
+        if (!(p & 0x0800)) {
+          dp_devsel_write(a & 0xF, data);
+        } else if (a == 0x0FFF) {
+          dp_active = false;
+        }
+      }
+    }
+#else
     // DEVSEL ($C080-$C0FF) or IOSTRB ($C800-$CFFE) Read
     else if (read) {
       ;
@@ -128,5 +169,6 @@ void __time_critical_func(board)(void) {
     else {
       a2pico_getdata();
     }
+#endif
   }
 }

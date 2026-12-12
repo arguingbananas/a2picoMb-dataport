@@ -1,0 +1,128 @@
+/*
+ * Data port, alongside the Mockingboard (from a2pico-dataport, MIT): the card holds an uploaded
+ * clip and hands it to the 6502 a kilobyte at a time through its $C800 window.
+ *
+ * The Mockingboard keeps $Cn00-$CnFF. The data port uses the rest of the slot:
+ *   $Cn10-$Cn3F  read: "A2D3" at $Cn10 (zeros after). Any access to this range claims $C800 for
+ *                the card; $CFFF releases it. (In the stand-alone data port any $CnXX access
+ *                claimed it; here Mockingboard accesses must not, or music would put the card on
+ *                $C800 while another card's ROM, such as the Super Serial Card's, is there.)
+ *   $C800-$CBFF  read: the current 1 KB block (while claimed)
+ *   $C0n0        write: next block (if ready; else counted as an underrun)
+ *   $C0n1        write: restart the clip from block 0 (poll $C0n2 until ready)
+ *   $C0n2        read: 1 when the current block is ready
+ *   $C0n3/4      read: frames in the clip, low/high (0: no clip)
+ *   $C0n5/6      read: underruns so far, low/high
+ *   $C0n8        write: the next byte of an upload
+ *   $C0n9        write: 1 = begin an upload (stops playback), 2 = commit it (Core 0 checks it)
+ *   $C0nA        read: upload status: 0 no clip, 1 receiving, 2 checking, 3 clip OK, 4 clip bad,
+ *                5 upload too big
+ *   $C0nB/C/D    read: bytes received so far (24-bit, little-endian; $C0nB latches)
+ *
+ * Core 1 (board.c) serves these from RAM through the inline functions below; Core 0 (dataport.c)
+ * checks an upload and decodes the clip into the ring ahead of the player.
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef DATAPORT_H
+#define DATAPORT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <a2pico.h>
+
+#define DP_BLOCK 1024                       // $C800-$CBFF: clear of $CFFF, which releases the window
+#define DP_RING_BLOCKS 64                   // 64 KB of RAM: 8 frames ahead
+#define DP_CLIP_MAX (320 * 1024)            // the largest a2pc clip an upload can hold
+enum { DP_UP_NONE, DP_UP_RECEIVING, DP_UP_CHECKING, DP_UP_OK, DP_UP_BAD, DP_UP_TOO_BIG };
+
+extern uint8_t dp_ring[DP_RING_BLOCKS][DP_BLOCK];
+extern uint8_t dp_clipbuf[DP_CLIP_MAX];
+extern volatile uint32_t dp_ring_wr, dp_ring_ack, dp_ring_req, dp_nframes, dp_up_len, dp_up_state;
+extern volatile uint32_t dp_rd;
+extern volatile bool dp_active;
+extern const uint8_t *dp_cur;
+extern uint32_t dp_underruns;
+extern uint8_t dp_len_snap[3];
+extern uint8_t dp_id[0x30];
+
+void dp_task(void);                         // Core 0: call from the main loop
+
+// ---- Core 1 ----
+
+static __always_inline bool dp_ready(void) {
+    return dp_nframes && dp_ring_ack == dp_ring_req && dp_rd < dp_ring_wr;
+}
+
+// $C800-$CFFE read (addr = A0-A11)
+static __always_inline void dp_window_read(uint32_t addr) {
+    if (dp_active) {
+        a2pico_putdata(dp_cur[addr & (DP_BLOCK - 1)]);
+    }
+}
+
+// $Cn10-$Cn3F (offset = A0-A7): serve the ID, claim the window
+static __always_inline void dp_id_access(uint32_t offset, bool read) {
+    if (read) {
+        a2pico_putdata(dp_id[(offset - 0x10) & 0x3F]);
+    } else {
+        a2pico_getdata();
+    }
+    dp_active = true;
+}
+
+// $C0n0-$C0nF read
+static __always_inline void dp_devsel_read(uint32_t reg) {
+    switch (reg) {
+        case 0x2: a2pico_putdata(dp_ready()); break;
+        case 0x3: a2pico_putdata(dp_nframes & 0xFF); break;
+        case 0x4: a2pico_putdata((dp_nframes >> 8) & 0xFF); break;
+        case 0x5: a2pico_putdata(dp_underruns & 0xFF); break;
+        case 0x6: a2pico_putdata((dp_underruns >> 8) & 0xFF); break;
+        case 0xA: a2pico_putdata(dp_up_state); break;
+        case 0xB:
+            dp_len_snap[0] = dp_up_len; dp_len_snap[1] = dp_up_len >> 8; dp_len_snap[2] = dp_up_len >> 16;
+            a2pico_putdata(dp_len_snap[0]);
+            break;
+        case 0xC: a2pico_putdata(dp_len_snap[1]); break;
+        case 0xD: a2pico_putdata(dp_len_snap[2]); break;
+    }
+}
+
+// $C0n0-$C0nF write (the data is already taken from the bus)
+static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
+    switch (reg) {
+        case 0x0:
+            if (dp_ring_ack == dp_ring_req && dp_rd + 1 < dp_ring_wr) {
+                dp_rd++;
+                dp_cur = dp_ring[dp_rd % DP_RING_BLOCKS];
+            } else {
+                dp_underruns++;
+            }
+            break;
+        case 0x1:
+            dp_rd = 0;
+            dp_cur = dp_ring[0];
+            dp_ring_req++;
+            break;
+        case 0x8:
+            if (dp_up_state == DP_UP_RECEIVING) {
+                if (dp_up_len < DP_CLIP_MAX) {
+                    dp_clipbuf[dp_up_len++] = data;
+                } else {
+                    dp_up_state = DP_UP_TOO_BIG;
+                }
+            }
+            break;
+        case 0x9:
+            if ((data & 0xFF) == 1) {               // begin: Core 0 stops decoding first
+                dp_nframes = 0;
+                dp_up_len = 0;
+                dp_up_state = DP_UP_RECEIVING;
+            } else if ((data & 0xFF) == 2 && dp_up_state == DP_UP_RECEIVING) {
+                dp_up_state = DP_UP_CHECKING;       // Core 0 checks it and sets OK or BAD
+            }
+            break;
+    }
+}
+
+#endif

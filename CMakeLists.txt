@@ -31,6 +31,10 @@ set(A2PICOMB_AUDIO_BACKEND "BTSTACK" CACHE STRING "Audio sink backend (BTSTACK, 
 set_property(CACHE A2PICOMB_AUDIO_BACKEND PROPERTY STRINGS BTSTACK USB_DEVICE ALL)
 
 # Build standalone Core 0 Stage 0-2 self-test target alongside USB_DEVICE
+# The data port (from a2pico-dataport) alongside the Mockingboard: clips uploaded through the
+# Apple II and read back through the $C800 window. Needs ~390 KB of RAM: USB_DEVICE only for now.
+option(A2PICOMB_DATAPORT "Add the data port to the USB_DEVICE firmware (a2picoMb-USB-DEV-DP_<VERSION>.uf2)" OFF)
+
 option(USB_DEV_SELFTEST "Build standalone USB Audio Device self-test firmware (a2picoMb-USB-DEV-TEST_<VERSION>.uf2)" ON)
 
 if (NOT A2PICOMB_AUDIO_BACKEND MATCHES "^(BTSTACK|USB_DEVICE|ALL)$")
@@ -113,6 +117,11 @@ function(a2picomb_configure_target tgt backend enable_mock)
         target_compile_definitions(${tgt} PRIVATE
                 A2PICOMB_AUDIO_BACKEND_USB_DEVICE=1
                 )
+        if (A2PICOMB_DATAPORT)
+            target_include_directories(${tgt} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dataport)
+            target_sources(${tgt} PRIVATE dataport/dataport.c dataport/clipdec.c)
+            target_compile_definitions(${tgt} PRIVATE A2PICOMB_DATAPORT=1)
+        endif ()
     else ()
         message(FATAL_ERROR "Unknown backend '${backend}' passed to a2picomb_configure_target")
     endif ()
@@ -131,7 +140,11 @@ endif ()
 
 # USB Audio Device firmware (a2picoMb-USB-DEV_<VERSION>.uf2)
 if (A2PICOMB_AUDIO_BACKEND STREQUAL "USB_DEVICE" OR A2PICOMB_AUDIO_BACKEND STREQUAL "ALL")
-    set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV_${VERSION}")
+    if (A2PICOMB_DATAPORT)
+        set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV-DP_${VERSION}")
+    else ()
+        set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV_${VERSION}")
+    endif ()
     a2picomb_configure_target(${USB_DEV_TARGET_NAME} "USB_DEVICE" OFF)
 
     # Standalone Core 0 Stage 0-2 self-test firmware (a2picoMb-USB-DEV-TEST_<VERSION>.uf2)

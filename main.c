@@ -14,6 +14,9 @@
 #include "board.h"
 #include "mb_core.h"
 #include "audio_sink.h"
+#if A2PICOMB_DATAPORT
+#include "dataport.h"
+#endif
 #if SSI263_ENABLE_MOCK
 #include "ssi263_mock.h"
 #endif
@@ -23,7 +26,11 @@ int main(void) {
 
     a2pico_init(board);
 
+    #if A2PICOMB_DATAPORT
+    printf("\n\nA2Pico Mockingboard + data port\n\n");
+#else
     printf("\n\nA2Pico Mockingboard\n\n");
+#endif
 
     mb_core_audio_init();
     mb_core_set_time_source(time_us_64);
@@ -50,6 +57,10 @@ int main(void) {
         if (!audio_sink_handles_core_task()) {
             mb_core_task();
         }
+
+#if A2PICOMB_DATAPORT
+        dp_task();
+#endif
 
         if (reset) {
             reset = false;
