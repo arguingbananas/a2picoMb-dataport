@@ -21,7 +21,7 @@ uint32_t a2pc_crc32(const uint8_t *p, size_t n) {
 static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
 bool a2pc_header(a2pc_t *d, const uint8_t *clip, size_t size, uint32_t *crc) {
-    if (size < A2PC_HEADER || memcmp(clip, "A2PC", 4) != 0 || clip[4] != 1) {
+    if (size < A2PC_HEADER || memcmp(clip, "A2PC", 4) != 0 || (clip[4] != 1 && clip[4] != 2)) {
         return false;
     }
     uint32_t frames = clip[6] | clip[7] << 8;
@@ -35,12 +35,13 @@ bool a2pc_header(a2pc_t *d, const uint8_t *clip, size_t size, uint32_t *crc) {
     d->frames = frames;
     d->pos = 0;
     d->frame = 0;
+    d->version = clip[4];
     return true;
 }
 
 bool a2pc_open(a2pc_t *d, const uint8_t *clip, size_t size) {
     uint32_t crc;
-    return a2pc_header(d, clip, size, &crc) && a2pc_crc32(d->payload, d->length) == crc;
+    return a2pc_header(d, clip, size, &crc) && d->version == 1 && a2pc_crc32(d->payload, d->length) == crc;
 }
 
 bool a2pc_next(a2pc_t *d, uint8_t *page, bool *wrapped) {

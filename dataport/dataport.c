@@ -26,6 +26,8 @@ volatile uint32_t dp_up_len;      // upload bytes received (Core 1 writes)
 volatile uint32_t dp_up_state;    // DP_UP_* (both cores write, at different times)
 volatile uint32_t dp_rd;          // the block being served since the last restart (Core 1 writes)
 volatile bool dp_active;          // the $C800 window is this card's
+volatile uint32_t dp_slen;        // stream length (Core 0 writes; Core 1 zeroes it when an upload begins)
+uint32_t dp_spos;                 // stream position (Core 1)
 const uint8_t *dp_cur = dp_ring[0];
 uint32_t dp_underruns;
 uint8_t dp_len_snap[3];
@@ -72,12 +74,14 @@ void dp_task(void) {
             return;
         }
         checking = false;
-        have = ~check_crc == want_crc;
-        dp_nframes = have ? dec.frames : 0;
+        bool ok = ~check_crc == want_crc;
+        have = ok && dec.version == 1;              // version 2: the Apple II decodes it from the stream
+        dp_nframes = ok ? dec.frames : 0;
+        dp_slen = ok ? dec.length : 0;
         __dmb();
-        dp_up_state = have ? DP_UP_OK : DP_UP_BAD;
-        printf("[DP] clip: %lu bytes, %s, %lu frames\n", (unsigned long)dp_up_len, have ? "OK" : "BAD CRC",
-               (unsigned long)dp_nframes);
+        dp_up_state = ok ? DP_UP_OK : DP_UP_BAD;
+        printf("[DP] clip v%u: %lu bytes, %s, %lu frames\n", dec.version, (unsigned long)dp_up_len,
+               ok ? "OK" : "BAD CRC", (unsigned long)dp_nframes);
         return;
     }
 

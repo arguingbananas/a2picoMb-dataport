@@ -18,7 +18,12 @@
  *   $C0nA        read: upload status: 0 no clip, 1 receiving, 2 checking, 3 clip OK, 4 clip bad,
  *                5 upload too big
  *   $C0nB/C/D    read: bytes received so far (24-bit, little-endian; $C0nB latches)
+ *   $C0nE        read: the next byte of the checked clip's payload (a byte stream, wrapping at the
+ *                end; meaningless while there is none), for players that decode on the Apple II
+ *   $C0nF        write: rewind the stream to the payload's first byte
  *
+ * Version 1 clips are decoded here into the ring for the window; version 2 clips (a2pd.py: decoded by
+ * the Apple II from the stream) are only checked.
  * Core 1 (board.c) serves these from RAM through the inline functions below; Core 0 (dataport.c)
  * checks an upload and decodes the clip into the ring ahead of the player.
  * SPDX-License-Identifier: MIT
@@ -39,6 +44,8 @@ extern uint8_t dp_ring[DP_RING_BLOCKS][DP_BLOCK];
 extern uint8_t dp_clipbuf[DP_CLIP_MAX];
 extern volatile uint32_t dp_ring_wr, dp_ring_ack, dp_ring_req, dp_nframes, dp_up_len, dp_up_state;
 extern volatile uint32_t dp_rd;
+extern volatile uint32_t dp_slen;           // stream length: the checked clip's payload, or 0 (Core 0 writes)
+extern uint32_t dp_spos;                    // stream position (Core 1)
 extern volatile bool dp_active;
 extern const uint8_t *dp_cur;
 extern uint32_t dp_underruns;
@@ -70,8 +77,17 @@ static __always_inline void dp_id_access(uint32_t offset, bool read) {
     dp_active = true;
 }
 
-// $C0n0-$C0nF read
+// $C0n0-$C0nF read. $C0nE first: it is the hot path of a player that decodes on the Apple II.
 static __always_inline void dp_devsel_read(uint32_t reg) {
+    if (reg == 0xE) {
+        uint32_t pos = dp_spos;
+        a2pico_putdata(dp_clipbuf[16 + pos]);               // 16: the a2pc header
+        if (++pos >= dp_slen) {                             // (no clip: dp_slen 0, so position 0)
+            pos = 0;
+        }
+        dp_spos = pos;
+        return;
+    }
     switch (reg) {
         case 0x2: a2pico_putdata(dp_ready()); break;
         case 0x3: a2pico_putdata(dp_nframes & 0xFF); break;
@@ -116,11 +132,16 @@ static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
         case 0x9:
             if ((data & 0xFF) == 1) {               // begin: Core 0 stops decoding first
                 dp_nframes = 0;
+                dp_slen = 0;
+                dp_spos = 0;
                 dp_up_len = 0;
                 dp_up_state = DP_UP_RECEIVING;
             } else if ((data & 0xFF) == 2 && dp_up_state == DP_UP_RECEIVING) {
                 dp_up_state = DP_UP_CHECKING;       // Core 0 checks it and sets OK or BAD
             }
+            break;
+        case 0xF:
+            dp_spos = 0;
             break;
     }
 }
