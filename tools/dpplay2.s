@@ -49,7 +49,7 @@ start:  lda #0
         lda #$40
         jsr holes
         lda $CFFF                   ; release every card's $C800 window
-        lda SLOTPG                  ; claim it for this card
+        lda SLOTPG + $10            ; claim it for this card ($Cn10: not a Mockingboard register)
         sta DEVSEL + 1              ; restart the clip
 wait:   lda DEVSEL + 2              ; until the card has block 0 ready
         beq wait
