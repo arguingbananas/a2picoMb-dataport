@@ -14,3 +14,5 @@ data port revision. a2picoMb's own changes are in its
   verdict used to overwrite the new upload's state).
 - The a2pico library is pinned to a commit with the Lite W warm-restart fix (oliverschmidt/a2pico#4),
   so the card keeps working after an update in place.
+- A new upload starts the `$C800` window at block 0 of the new clip, even for a player that doesn't
+  restart it first (it used to carry on from the old clip's position).
