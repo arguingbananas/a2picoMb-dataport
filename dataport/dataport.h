@@ -34,6 +34,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <a2pico.h>
+#include <hardware/sync.h>
 
 #define DP_BLOCK 1024                       // $C800-$CBFF: clear of $CFFF, which releases the window
 #define DP_RING_BLOCKS 64                   // 64 KB of RAM: 8 frames ahead
@@ -43,6 +44,8 @@ enum { DP_UP_NONE, DP_UP_RECEIVING, DP_UP_CHECKING, DP_UP_OK, DP_UP_BAD, DP_UP_T
 extern uint8_t dp_ring[DP_RING_BLOCKS][DP_BLOCK];
 extern uint8_t dp_clipbuf[DP_CLIP_MAX];
 extern volatile uint32_t dp_ring_wr, dp_ring_ack, dp_ring_req, dp_nframes, dp_up_len, dp_up_state;
+extern volatile uint32_t dp_up_gen;           // uploads begun (Core 1 counts; Core 0 compares)
+extern volatile uint32_t dp_commit_gen;       // dp_up_gen of the last committed upload (Core 1 writes)
 extern volatile uint32_t dp_rd;
 extern volatile uint32_t dp_slen;           // stream length: the checked clip's payload, or 0 (Core 0 writes)
 extern uint32_t dp_spos;                    // stream position (Core 1)
@@ -131,12 +134,16 @@ static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
             break;
         case 0x9:
             if ((data & 0xFF) == 1) {               // begin: Core 0 stops decoding first
+                dp_up_gen++;                        // (so Core 0 drops any verdict on the last upload;
+                __dmb();                            //  seen before the state below changes)
                 dp_nframes = 0;
                 dp_slen = 0;
                 dp_spos = 0;
                 dp_up_len = 0;
                 dp_up_state = DP_UP_RECEIVING;
             } else if ((data & 0xFF) == 2 && dp_up_state == DP_UP_RECEIVING) {
+                dp_commit_gen = dp_up_gen;          // which upload Core 0 is to check (a later begin
+                __dmb();                            //  can't change this, only dp_up_gen)
                 dp_up_state = DP_UP_CHECKING;       // Core 0 checks it and sets OK or BAD
             }
             break;

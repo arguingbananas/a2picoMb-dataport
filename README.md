@@ -47,14 +47,62 @@ a 7-hour soak played the Apple-decodes music video 522 times with every frame an
 
 ## Build
 
-As upstream (see below), with the option on:
+You need:
 
+- the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) **2.2.0**, cloned with its
+  submodules, and its path in `PICO_SDK_PATH` (or `-DPICO_SDK_FETCH_FROM_GIT=ON` to let CMake fetch
+  it);
+- CMake 3.13 or newer, git, and the Arm GNU toolchain (`arm-none-eabi-gcc` with newlib; CI uses
+  Ubuntu 24.04's `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi` and `libstdc++-arm-none-eabi-newlib`).
+
+Then:
+
+    git clone -b 2.2.0 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git ~/pico-sdk
+    export PICO_SDK_PATH=~/pico-sdk
     cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DCMAKE_BUILD_TYPE=Release
-    cmake --build build
+    cmake --build build             # -> build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
+    make -C tests/host              # host unit tests, a few seconds
+
+Leave out `-DA2PICOMB_DATAPORT=ON` for upstream's plain USB-DEV firmware, or use
+`-DA2PICOMB_AUDIO_BACKEND=BTSTACK` for the Bluetooth one (without the data port). `tests/README.md`
+describes all the tests.
 
 The a2pico library is pinned in `CMakeLists.txt` to a commit with the Lite W warm-restart fix
 ([oliverschmidt/a2pico#4](https://github.com/oliverschmidt/a2pico/pull/4)), so the card keeps
-working after an update in place; the Pico SDK is 2.2.0.
+working after an update in place. The CI workflow pins the Pico SDK by commit.
+
+## Use
+
+1. Copy `a2picoMb-USB-DEV-DP_<VERSION>.uf2` to the card: hold BOOTSEL while plugging its USB in, or,
+   if a USB-DEV firmware is already on it, set its serial port to 1200 baud
+   (`stty -F /dev/ttyACM0 1200` on Linux) and it restarts as a USB drive. Copy the file onto that drive.
+2. Put the card in a free slot. Mockingboard software works as with a2picoMb; connect the card's USB
+   to a computer and choose `A2PicoMb USB Audio` as an audio input to hear it. **Mind the power:**
+   the card's USB connects the computer's 5 V to the Apple II's, so don't leave it connected while
+   the Apple II is off, or use a USB power-blocking adapter (data only) in the cable.
+3. For video, use the tools in [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport)
+   (they talk to the Apple II through an [a2kit](https://github.com/arguingbananas/a2kit) receiver on
+   a Super Serial Card). For example, with the card in slot 5:
+
+       python3 tools/a2pd.py clip.bin clip.a2pd                 # code a clip for the Apple II to decode
+       python3 tools/dpload.py --port /dev/ttyS0 clip.a2pd      # upload it to the card (checked by CRC)
+
+   then play it with `tools/dpplayd.s` (the Apple II decodes) or `tools/dpplaymv.s` (the card decodes;
+   upload a `.a2pc` clip instead), as a2pico-dataport's README describes.
+
+## Releases and verifying downloads
+
+Releases are numbered after the a2picoMb version they are built on, plus a data port revision:
+`2026-12-11-dp1` is the first built on a2picoMb 2026-12-11. Each release contains:
+
+- `a2picoMb-USB-DEV-DP_<release>.uf2`, built by this repository's release workflow from the tagged commit;
+- `SHA256SUMS`, its checksum: check it with `sha256sum -c SHA256SUMS`;
+- `THIRD_PARTY_NOTICES.md` and `NOTICE-newlib.txt`, the licenses of the code in the firmware.
+
+Releases are immutable once published, and GitHub records a build attestation for the `.uf2`. To check
+that a download was built by this repository's workflow: `gh attestation verify
+a2picoMb-USB-DEV-DP_<release>.uf2 --repo arguingbananas/a2picoMb-dataport`. Upstream fixes, security ones
+included, reach users only through a new release here.
 
 ## Credits and license
 
@@ -67,6 +115,15 @@ MIT, like a2picoMb (see `LICENSE`, which keeps a2picoMb's copyright lines). Buil
   [Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD-3-Clause), with TinyUSB and BTstack as
   that SDK provides them (BTstack is used by the Bluetooth variant only; see its own license);
 - [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport) (MIT), the data port.
+
+`THIRD_PARTY_NOTICES.md` has the full license texts of everything in the firmware.
+
+## Trademarks
+
+This project is not affiliated with, endorsed or sponsored by Apple Inc., Raspberry Pi Ltd, or the
+authors of a2picoMb or the A2Pico. Apple and Apple II are trademarks of Apple Inc. Raspberry Pi and
+Pico are trademarks of Raspberry Pi Ltd. Mockingboard was a product of Sweet Micro Systems. Other names belong to their owners and are used
+only to say what this project works with.
 
 The rest of this file is a2picoMb's own README.
 
