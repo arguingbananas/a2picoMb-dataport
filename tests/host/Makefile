@@ -11,7 +11,7 @@ test: test_mb_core test_dataport
 	./test_mb_core
 	./test_dataport
 
-test_mb_core: $(SRC) $(wildcard $(ROOT)/mb_core/include/*.h)
+test_mb_core: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/mb_core/include -I$(ROOT)/mb_core/src -o $@ $(SRC) -lm
 
 # The data port, with stand-ins for the a2pico library and the Pico SDK headers it includes.

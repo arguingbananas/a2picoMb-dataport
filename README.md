@@ -41,6 +41,12 @@ it. The players and clip tools are in [a2pico-dataport](https://github.com/argui
 (`tools/`): `dpplaymv` (the card decodes, music locked to the picture) and `dpplayd` (the Apple II
 decodes every frame itself from the `$C0nE` stream).
 
+**Sample playback through the AY** (every variant): the card plays each AY register write at the
+time the 6502 made it, so Mockingboard speech and drum players, which rewrite a channel's volume
+thousands of times a second, sound as they would on a real Mockingboard. a2picoMb applies the writes
+once per audio block (~1.45 ms), which turns such sound into a coarse alias. Music is unchanged, and
+plays about 3.5 ms behind the Apple II on USB. See `tests/hardware/ay_samples.py`.
+
 **Tested** on an Apple II+ with an A2Pico2Lite W in slot 5 and a Super Serial Card in slot 2: the
 mb_core host tests and read-latency check pass (VIA reads take as long as without the data port);
 a 7-hour soak played the Apple-decodes music video 522 times with every frame and every note right.

@@ -14,7 +14,9 @@ the host and driven the way the Apple II drives it, through `mb_core_bus_read()`
 `mb_core_bus_write()` and `mb_core_tick_phi0()`. Covers reset state, ports and DDRs, register
 read-back, IER/IFR and the IRQ line, Timer 1 and Timer 2 (one-shot, free-run, the documented
 "N - 14 after 15 ticks"), and AY latch/write/read/reset with each register's bit mask, both chips,
-and the non-blocking audio queue. Core 0's audio synthesis (`ay_audio.c`) is stubbed out.
+and the non-blocking audio queue. Core 0's audio synthesis (`ay_audio.c`) is stubbed out; the
+stand-in in `stubs.c` records the sample each AY write is applied at, for the write-timing tests
+(section 5).
 
 `mb_core_tick_phi0()` is ARM assembly; for host builds `mb_core.h` has a C equivalent behind
 `#if defined(__arm__)`, so the firmware itself is unchanged.
@@ -123,7 +125,35 @@ kernel log) and PortAudio can't open the card; the Apple II side still works. Pu
 2026-12-11 (BOOTSEL and an Apple II power cycle), the same run passes again.
 
 
-## 5. This repository's additions: the data port, warnings, Python versions
+## 5. AY sample playback: `tests/hardware/ay_samples.py`
+
+```
+pip install -r tests/hardware/requirements.txt
+make -C tests/hardware SLOT=n
+python3 PATH/tests/hardware/ay_samples.py --port /dev/ttyS0     (from an a2kit checkout)
+```
+
+For the USB-DEV builds; a2picoMb-dataport's addition, not upstream's. Mockingboard speech and drum players play samples through the AY volume
+registers: with a channel's tone and noise off, its volume is its output level, so writing it a few
+thousand times a second plays a recording. That only works if the card plays each write when it was
+made. `aysample.s` turns tone and noise off on channel A of both chips and rewrites the volume every
+128 cycles (7,972 times a second, a2kit's sound rate) from an 8-step sine: a 996.6 Hz tone for 4.1 s.
+The runner records the card's USB audio meanwhile and checks, on each channel, that the strongest
+frequency between 80 Hz and 4 kHz is the tone and that at least 80% of the sound in that band is
+within 30 Hz of it. As with `usb_reopen.py`, nothing else may hold the capture device (unload a
+PipeWire loopback and give PipeWire a few seconds to let go).
+
+On a II+ (13 Dec 2026, USB-DEV-DP): the firmware with timed writes gives 996.6 Hz with 99.3% of the
+sound in the tone on both channels. The 2026-12-11-dp1 release, which applied writes once per
+1.45 ms audio block, gives 259 Hz and 287 Hz aliases with 1.3% and 1.6% in the tone (the new
+firmware was run before and after it).
+
+The host tests check the same thing without hardware (`test_ay_writes_timed` and the next two in
+`tests/host/test_mb_core.c`): writes made every 125 us land 5-6 samples apart at a steady delay, even
+with the audio and Pico clocks 0.1% apart, and reach the synthesizer at once when nothing renders.
+
+
+## 6. This repository's additions: the data port, warnings, Python versions
 
 These are a2picoMb-dataport's, not upstream a2picoMb's.
 

@@ -152,10 +152,18 @@ void ay_audio_produce_pcm(int16_t *pcm_buffer, int num_samples) {
 
     // Single unified loop: synthesize AY0 (Left) & AY1 (Right) and SSI-263A (Center), clip, and store stereo PCM
     bool ssi_active = !ssi263_is_silent(&mb_ssi263);
-    bool ay0_silent_regs = (((ay_regs[0][8] | ay_regs[0][9] | ay_regs[0][10]) & 0x1Fu) == 0u);
-    bool ay1_silent_regs = (((ay_regs[1][8] | ay_regs[1][9] | ay_regs[1][10]) & 0x1Fu) == 0u);
+    bool ay0_silent_regs = false;
+    bool ay1_silent_regs = false;
+    int next_event = 0;
 
     for (int i = 0; i < num_samples; i++) {
+        // AY writes are applied at the sample the 6502 made them (mb_core_produce_pcm's timeline)
+        if (i == next_event) {
+            next_event = mb_core_apply_due_events(i);
+            ay0_silent_regs = (((ay_regs[0][8] | ay_regs[0][9] | ay_regs[0][10]) & 0x1Fu) == 0u);
+            ay1_silent_regs = (((ay_regs[1][8] | ay_regs[1][9] | ay_regs[1][10]) & 0x1Fu) == 0u);
+        }
+
         float l = 0.0f;
         float r = 0.0f;
 
