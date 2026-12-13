@@ -190,12 +190,65 @@ void mb_core_audio_init(void) {
     ay_audio_init();
 }
 
+// Timed AY writes. Core 1 stamps each register write with mb_event_now(); the renderer places each
+// block it produces on a timeline that runs a little behind real time (the block's own length plus
+// MB_RENDER_MARGIN_US, so every write it covers is already in the queue) and applies each write at
+// the sample it falls on. Without this, all the writes since the last block land at once, at the
+// block's start: fine for music (a few writes per 50 Hz frame), but sample playback through the
+// volume registers (thousands of writes a second) is cut down to one level per ~1.45 ms block.
+// The timeline advances by exactly the samples rendered, and is pulled gently toward its target so
+// the two clocks (audio out, Pico timer) can't drift apart; it jumps only after a stall.
+// Times are in 1/256 us, wrapping at 2^32 (16.7 s); only differences of a few seconds are compared.
+// Producer and mb_core_task() both run on Core 0 in thread mode (USB: the DSP loop; Bluetooth: the
+// polled BTstack run loop), so the queues still have a single consumer.
+#define MB_SAMPLE_Q8        5805u       // 1e6 / 44100 us, in 1/256 us
+#define MB_RENDER_MARGIN_US 2000u
+#define MB_RENDER_SNAP_US   30000
+#define MB_RENDER_IDLE_US   100000u     // no block for this long: apply writes as they come
+#define MB_RENDER_SLEW_SHIFT 5          // each block corrects 1/32 of the timeline's error
+
+static bool     render_valid;
+static uint32_t render_q8;              // time of the next block's first sample
+static uint32_t render_last_us;         // when the last block was produced
+static uint32_t block_q8;               // time of sample 0 of the block being rendered
+static int      block_len;
+
+static __always_inline int32_t q8_until(uint32_t t_us, uint32_t at_q8) {
+    return (int32_t)((t_us << 8) - at_q8);
+}
+
+int mb_core_apply_due_events(int sample) {
+    uint32_t at = block_q8 + (uint32_t)sample * MB_SAMPLE_Q8;
+    int next = block_len;
+    for (int q = 0; q < MB_NUM_QUEUES; q++) {
+        audio_queue_t *queue = &mb_audio_queues[q];
+        ay_event_t ev;
+        while (audio_queue_peek(queue, &ev)) {
+            int32_t d = q8_until(ev.t_us, at);
+            if (d > 0) {
+                int k = sample + (int)(((uint32_t)d + MB_SAMPLE_Q8 - 1u) / MB_SAMPLE_Q8);
+                if (k < next) {
+                    next = k;
+                }
+                break;
+            }
+            audio_queue_pop(queue, &ev);
+            audio_event_count[q]++;
+            ay_audio_handle_event(q, &ev);
+        }
+    }
+    return next;
+}
+
 void mb_core_task(void) {
     if (mb_time_us) {
         uint64_t now_us = mb_time_us();
         ssi263_process_events(&mb_ssi263, now_us);
         ssi263_tick(&mb_ssi263, now_us);
     }
+
+    // While blocks are being produced, they apply the writes, each at its time.
+    bool rendering = render_valid && (mb_event_now() - render_last_us) < MB_RENDER_IDLE_US;
 
     for (int q = 0; q < MB_NUM_QUEUES; q++) {
         audio_queue_t *queue = &mb_audio_queues[q];
@@ -205,7 +258,7 @@ void mb_core_task(void) {
         }
 
         ay_event_t ev;
-        while (audio_queue_pop(queue, &ev)) {
+        while (!rendering && audio_queue_pop(queue, &ev)) {
             audio_event_count[q]++;
             ay_audio_handle_event(q, &ev);
         }
@@ -213,7 +266,23 @@ void mb_core_task(void) {
 }
 
 void mb_core_produce_pcm(int16_t *pcm_buffer, int num_samples) {
-    ay_audio_produce_pcm(pcm_buffer, num_samples);
+    uint32_t now = mb_event_now();
+    uint32_t span = (uint32_t)num_samples * MB_SAMPLE_Q8;
+    uint32_t target = (now << 8) - span - (MB_RENDER_MARGIN_US << 8);
+    int32_t err = (int32_t)(target - render_q8);
+    if (!render_valid || (now - render_last_us) >= MB_RENDER_IDLE_US ||
+        err > (MB_RENDER_SNAP_US << 8) || err < -(MB_RENDER_SNAP_US << 8)) {
+        render_q8 = target;
+        render_valid = true;
+    } else {
+        render_q8 += (uint32_t)(err >> MB_RENDER_SLEW_SHIFT);
+    }
+    render_last_us = now;
+
+    block_q8 = render_q8;
+    block_len = num_samples;
+    ay_audio_produce_pcm(pcm_buffer, num_samples);   // calls mb_core_apply_due_events()
+    render_q8 += span;
 }
 
 uint32_t mb_core_get_pcm_calls(void) {

@@ -13,8 +13,13 @@
 
 #if defined(__arm__) || defined(__thumb__)
 #include <hardware/sync.h>
+#include <hardware/timer.h>
+// Microsecond time for AY register writes: Core 1 stamps each write, Core 0 plays it at that time.
+static __always_inline uint32_t mb_event_now(void) { return time_us_32(); }
 #else
 #define __dmb() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+extern uint32_t mb_host_time_us;   // host tests set the time themselves
+static inline uint32_t mb_event_now(void) { return mb_host_time_us; }
 #endif
 
 #include "via6522.h"
@@ -29,7 +34,10 @@ extern "C" {
 #define MB_NUM_CHIPS  2
 #define MB_NUM_QUEUES 2
 
-#define AUDIO_QUEUE_CAPACITY 256
+// Writes wait in the queue until the renderer reaches their time (a few ms, more over Bluetooth),
+// so the queue holds more than one render block's worth: 1024 is ~12 ms of a 6502 writing as fast
+// as it can, and ~125 ms of 8 kHz sample playback.
+#define AUDIO_QUEUE_CAPACITY 1024
 
 // Audio event types
 typedef enum {
@@ -42,6 +50,7 @@ typedef struct {
     uint8_t type;
     uint8_t reg;
     uint8_t value;
+    uint32_t t_us;      // mb_event_now() when the 6502 wrote it
 } ay_event_t;
 
 // Single-Producer Single-Consumer lock-free ring buffer
@@ -332,6 +341,7 @@ static __always_inline bool audio_queue_push(audio_queue_t *q, uint8_t reg, uint
     q->buffer[q->head & (AUDIO_QUEUE_CAPACITY - 1)].type = AY_EVENT_REGISTER_WRITE;
     q->buffer[q->head & (AUDIO_QUEUE_CAPACITY - 1)].reg = reg;
     q->buffer[q->head & (AUDIO_QUEUE_CAPACITY - 1)].value = value;
+    q->buffer[q->head & (AUDIO_QUEUE_CAPACITY - 1)].t_us = mb_event_now();
     __dmb();
     q->head++;
     MB_SEV();
@@ -346,9 +356,19 @@ static __always_inline bool audio_queue_push_reset(audio_queue_t *q) {
     q->buffer[q->head & (AUDIO_QUEUE_CAPACITY - 1)].type = AY_EVENT_RESET;
     q->buffer[q->head & (AUDIO_QUEUE_CAPACITY - 1)].reg = 0;
     q->buffer[q->head & (AUDIO_QUEUE_CAPACITY - 1)].value = 0;
+    q->buffer[q->head & (AUDIO_QUEUE_CAPACITY - 1)].t_us = mb_event_now();
     __dmb();
     q->head++;
     MB_SEV();
+    return true;
+}
+
+static inline bool audio_queue_peek(const audio_queue_t *q, ay_event_t *ev) {
+    if (q->head == q->tail) {
+        return false;
+    }
+    __dmb();
+    *ev = q->buffer[q->tail & (AUDIO_QUEUE_CAPACITY - 1)];
     return true;
 }
 
@@ -384,8 +404,14 @@ void mb_core_audio_init(void);
 // Periodic task for Core 0: drains event queues and updates AYUMI state
 void mb_core_task(void);
 
-// Produce 16-bit stereo PCM audio samples (44.1 kHz)
+// Produce 16-bit stereo PCM audio samples (44.1 kHz). AY register writes are played at the time the
+// 6502 made them: the block is placed on a timeline a little behind real time, and
+// ay_audio_produce_pcm() calls mb_core_apply_due_events() to apply each write at its own sample.
 void mb_core_produce_pcm(int16_t *pcm_buffer, int num_samples);
+
+// For ay_audio_produce_pcm(): apply the AY writes due by this sample of the block being rendered;
+// returns the sample at which the next one is due (num_samples if none is due in this block).
+int mb_core_apply_due_events(int sample);
 
 // Diagnostic getters
 uint32_t mb_core_get_pcm_calls(void);

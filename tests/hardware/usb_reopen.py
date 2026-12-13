@@ -145,4 +145,5 @@ def main():
                                                    ", both tones right every time" if port else ""))
 
 
-main()
+if __name__ == "__main__":
+    main()

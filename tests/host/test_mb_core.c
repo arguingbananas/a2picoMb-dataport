@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "mb_core.h"
+#include "stubs.h"
 
 static int checks, failures, known;
 
@@ -233,6 +234,128 @@ static void test_ay_writes_queued(void) {
     CHECK(ay_read(LEFT, 0) == (99999 & 0xFF), "registers still track writes when the queue is full");
 }
 
+/* ---- AY write timing (mb_core_produce_pcm's timeline) ---- */
+#define BLOCK 64                                /* the USB backend's block */
+#define BLOCK_US (BLOCK * 1000000.0 / 44100)
+
+static void timed_start(void) {
+    fresh();
+    mb_host_time_us += 1000000;                 /* any earlier timeline is long idle */
+    stub_applied_n = 0;
+}
+
+/* The 6502 writes channel A's volume every `period_us` (sample playback); blocks are produced
+ * every BLOCK_US, as the USB backend does. Returns the number of writes made. */
+static int play_samples(uint32_t t0, int n, double period_us, int blocks) {
+    int k = 0;
+    for (int b = 0; b < blocks; b++) {
+        uint32_t at = t0 + (uint32_t)(b * BLOCK_US);
+        while (k < n && t0 + (uint32_t)(k * period_us) < at) {
+            mb_host_time_us = t0 + (uint32_t)(k * period_us);
+            ay_write(LEFT, 8, k & 15);
+            k++;
+        }
+        mb_host_time_us = at;
+        static int16_t pcm[BLOCK * 2];
+        mb_core_produce_pcm(pcm, BLOCK);
+    }
+    return k;
+}
+
+static void test_ay_writes_timed(void) {
+    timed_start();
+    uint32_t t0 = mb_host_time_us;
+    /* latch register 8 and the mixer first, then 400 samples at 125.4 us (a2kit's 7,972 Hz) */
+    ay_write(LEFT, 7, 0x3F);
+    int first = stub_applied_n;
+    int n = play_samples(t0 + 100, 400, 1e6 / 7972, 60);
+    int vol = 0, bad_order = 0, bad_gap = 0, clumped = 0;
+    long prev = -1;
+    double lag_min = 1e9, lag_max = -1e9;
+    for (int i = first; i < stub_applied_n; i++) {
+        stub_applied_t *a = &stub_applied[i];
+        if (a->reg != 8) continue;
+        if (a->value != (vol & 15)) bad_order++;
+        if (a->sample < 0) continue;
+        if (prev >= 0) {
+            long gap = a->sample - prev;
+            if (gap == 0) clumped++;
+            else if (gap < 5 || gap > 6) bad_gap++;
+        }
+        double lag = a->sample - a->t_us * 0.0441;      /* rendered sample vs written time */
+        if (vol > 20) { if (lag < lag_min) lag_min = lag; if (lag > lag_max) lag_max = lag; }
+        prev = a->sample;
+        vol++;
+    }
+    CHECK(vol == n && n == 400, "every write is applied, once (%d of %d)", vol, n);
+    CHECK(bad_order == 0, "in the order written (%d out of order)", bad_order);
+    CHECK(clumped == 0 && bad_gap == 0,
+          "each at its own sample, 5-6 samples apart like the 6502 wrote them (%d share a sample, %d off)",
+          clumped, bad_gap);
+    CHECK(lag_max - lag_min <= 2.0, "at a steady delay (spread %.2f samples)", lag_max - lag_min);
+}
+
+static void test_ay_writes_timeline_drift(void) {
+    /* The audio clock runs 0.1% fast against the Pico timer (far more than real crystals): the
+     * timeline still follows, with no jumps, and the delay stays bounded. */
+    timed_start();
+    uint32_t t0 = mb_host_time_us;
+    static int16_t pcm[BLOCK * 2];
+    double block_us = BLOCK_US / 1.001;
+    int k = 0, n = 4000;
+    for (int b = 0; b < 3000; b++) {
+        uint32_t at = t0 + (uint32_t)(b * block_us);
+        while (k < n && t0 + (uint32_t)(k * 125.4) < at) {
+            mb_host_time_us = t0 + (uint32_t)(k * 125.4);
+            ay_write(LEFT, 8, k & 15);
+            k++;
+        }
+        mb_host_time_us = at;
+        mb_core_produce_pcm(pcm, BLOCK);
+    }
+    int clumped = 0, applied = 0;
+    long prev = -1;
+    for (int i = 0; i < stub_applied_n; i++) {
+        if (stub_applied[i].reg != 8 || stub_applied[i].sample < 0) continue;
+        if (prev >= 0 && stub_applied[i].sample == prev) clumped++;
+        prev = stub_applied[i].sample; applied++;
+    }
+    CHECK(applied == n, "all %d writes applied (%d)", n, applied);
+    CHECK(clumped == 0, "none share a sample though the clocks differ (%d did)", clumped);
+}
+
+static void test_ay_writes_without_renderer(void) {
+    /* No audio stream (USB closed, no speaker): writes still reach the synthesizer, at once,
+     * so its state is right when a stream opens. */
+    timed_start();
+    ay_write(LEFT, 9, 0x0C);
+    ay_write(RIGHT, 10, 0x0A);
+    mb_core_task();
+    CHECK(stub_applied_n == 2 && stub_applied[0].sample == -1 && stub_applied[1].chip == 1,
+          "mb_core_task applies writes while nothing renders (%d applied)", stub_applied_n);
+
+    /* While blocks are produced, mb_core_task leaves the writes to them ... */
+    static int16_t pcm[BLOCK * 2];
+    mb_core_produce_pcm(pcm, BLOCK);
+    stub_applied_n = 0;
+    ay_write(LEFT, 9, 0x05);
+    mb_core_task();
+    CHECK(stub_applied_n == 0, "and leaves them to the renderer while it runs");
+    uint32_t t = mb_host_time_us;
+    for (int b = 1; b <= 4; b++) {              /* blocks keep coming, every BLOCK_US */
+        mb_host_time_us = t + (uint32_t)(b * BLOCK_US);
+        mb_core_produce_pcm(pcm, BLOCK);
+    }
+    CHECK(stub_applied_n == 1 && stub_applied[0].sample >= 0, "which applies it in a later block");
+
+    /* ... and takes over again once they stop. */
+    stub_applied_n = 0;
+    mb_host_time_us += 200000;
+    ay_write(LEFT, 9, 0x06);
+    mb_core_task();
+    CHECK(stub_applied_n == 1 && stub_applied[0].sample == -1, "after the stream stops, writes apply at once again");
+}
+
 int main(void) {
     test_reset_state();
     test_ports_and_ddr();
@@ -247,6 +370,9 @@ int main(void) {
     test_ay_chips_independent();
     test_ay_reset_and_inactive();
     test_ay_writes_queued();
+    test_ay_writes_timed();
+    test_ay_writes_timeline_drift();
+    test_ay_writes_without_renderer();
     printf("mb_core host tests: %d checks, %d failed, %d known difference(s) from the 6522 datasheet\n",
            checks, failures, known);
     return failures ? 1 : 0;
