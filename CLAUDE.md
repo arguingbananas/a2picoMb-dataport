@@ -1,0 +1,57 @@
+# a2picoMb-dataport
+
+a2picoMb (Shunichi Kitahara's Mockingboard firmware for the A2Pico2, an RP2350 Apple II card) with
+the data port from a2pico-dataport added: one card plays Mockingboard music and streams hi-res
+video to the Apple II. Inputs: Apple II bus accesses (Mockingboard registers, clip uploads, player
+reads); outputs: bus reads, and audio over USB (USB-DEV variants) or Bluetooth (BT). Users are
+Apple II hobbyists with an A2Pico2; the data port's tools and players are in a2pico-dataport.
+Maintained here, not upstream: see README.md and CONTRIBUTING.md.
+
+## Environment
+
+- C11 for the RP2350 (Cortex-M33), Raspberry Pi Pico SDK 2.2.0 (`PICO_SDK_PATH`), CMake 3.13 or
+  newer, Arm GNU toolchain with newlib (CI: Ubuntu 24.04 packages). The a2pico library is fetched
+  by CMake at the commit pinned in `CMakeLists.txt`.
+- Python 3.12 or newer for the test tools (`tests/timing`, `tests/hardware`; requirements files
+  there). Host C compiler for `tests/host`.
+
+## Commands
+
+    cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DCMAKE_BUILD_TYPE=Release
+    cmake --build build                     # build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
+    make -C tests/host                      # smoke + unit tests (mb_core and data port), seconds
+    python3 tests/timing/read_latency.py build/<variant>.elf   # Core 1 read deadline, per build
+    CFLAGS="-Wall -Wextra -Wno-unused-parameter" cmake ... && cmake --build build 2>&1 | tee build.log
+    python3 tests/check_warnings.py build.log                    # no new compiler warnings
+
+CI (`.github/workflows/ci.yml`) runs the host tests (also under ASan/UBSan), all three variants
+with the warnings check, read latency, and actionlint. There is no formatter. Python lint:
+`ruff check --select E9,F tests/` if ruff is available (not enforced in CI).
+
+## Files
+
+Required and kept current: README.md, LICENSE (keeps a2picoMb's copyright lines),
+THIRD_PARTY_NOTICES.md (everything in the .uf2), SECURITY.md, CONTRIBUTING.md, CHANGELOG.md,
+tests/README.md, tests/warnings-baseline.txt, .github/ (workflows, dependabot.yml, templates).
+Files from upstream a2picoMb change as little as possible, so its releases merge cleanly.
+
+## Rules
+
+- Never put secrets, credentials or personal data in code, logs, docs or commits.
+- Host tests need no card, Apple II or network. Tests in `tests/hardware` talk to real hardware
+  (an Apple II through an a2kit receiver, the card's USB): run them only when asked.
+- Core 1's bus path must keep its read deadline: compare `read_latency.py` before and after any
+  change to `board.c`, `dataport/dataport.h` or `mb_core`.
+- No paid APIs or online services. Pinned versions (a2pico, Pico SDK, actions) change only with a
+  hardware check.
+- Releases (`<a2picoMb version>-dp<N>`) come only from the release workflow on a tag; it makes a
+  draft that a person publishes. Branches, commits (AI trailer) and Rebase and merge: CONTRIBUTING.md.
+
+## Definition of done
+
+- `make -C tests/host` passes, also under the sanitizers; all firmware variants build; read latency
+  unchanged; `tests/check_warnings.py` reports no new warnings; actionlint clean.
+- Checked on a real Apple II before merging (firmware changes).
+- No new high-severity Dependabot alerts.
+- README, tests/README.md and THIRD_PARTY_NOTICES.md updated if behaviour or contents changed, and a
+  line under *Unreleased* in CHANGELOG.md for anything users would notice.
