@@ -6,6 +6,8 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
+## 2026-12-11-dp2
+
 - AY register writes are played at the time the 6502 made them. They used to be applied all at once
   at the start of each audio block (~1.45 ms on USB), so anything that writes faster than that, like
   sample playback through the volume registers (Mockingboard speech and drum players), came out as a
