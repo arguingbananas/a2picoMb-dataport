@@ -14,7 +14,8 @@
  *   $C0n3/4      read: frames in the clip, low/high (0: no clip)
  *   $C0n5/6      read: underruns so far, low/high
  *   $C0n8        write: the next byte of an upload
- *   $C0n9        write: 1 = begin an upload (stops playback), 2 = commit it (Core 0 checks it)
+ *   $C0n9        write: 1 = begin an upload (stops playback and rewinds the window and the stream),
+ *                2 = commit it (Core 0 checks it)
  *   $C0nA        read: upload status: 0 no clip, 1 receiving, 2 checking, 3 clip OK, 4 clip bad,
  *                5 upload too big
  *   $C0nB/C/D    read: bytes received so far (24-bit, little-endian; $C0nB latches)
@@ -139,6 +140,8 @@ static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
                 dp_nframes = 0;
                 dp_slen = 0;
                 dp_spos = 0;
+                dp_rd = 0;                          // the window starts at block 0 of the new clip
+                dp_cur = dp_ring[0];                // (Core 0 refills the ring from 0 once checked)
                 dp_up_len = 0;
                 dp_up_state = DP_UP_RECEIVING;
             } else if ((data & 0xFF) == 2 && dp_up_state == DP_UP_RECEIVING) {

@@ -47,6 +47,13 @@ peripheral reads as loads); they compare builds fairly but are estimates, so the
 budget is reported and only fails with `--strict`. `--trace` prints the worst cases instruction by
 instruction.
 
+In a data port build it also measures the data port's reads (the `$C0nE` stream, the `$C800`
+window, the `$Cn10` ID, `$C0n2` and `$C0nA`) under every timer situation, with the same
+`--max-extra` rule, and reports how each compares with the slowest Mockingboard read. On the
+2026-12-11 build every one stays within +7 of its own ordinary-tick worst case; the window and
+`$C0n2` reads come out 2 and 3 estimated cycles over the slowest Mockingboard read, and the card
+plays both kinds of video on a real Apple II with them.
+
 The RP2350's GPIO coprocessor instructions (`mcrr p0, ...`, used by `gpio_set_dir()`), which
 Unicorn doesn't have, are replaced by one-cycle `nop.w` at load.
 

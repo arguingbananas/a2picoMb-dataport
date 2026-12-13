@@ -90,6 +90,18 @@ working after an update in place. The CI workflow pins the Pico SDK by commit.
    then play it with `tools/dpplayd.s` (the Apple II decodes) or `tools/dpplaymv.s` (the card decodes;
    upload a `.a2pc` clip instead), as a2pico-dataport's README describes.
 
+## Known limitations
+
+These come from a2picoMb and are left as upstream has them:
+- **Bluetooth pairing isn't remembered** across power cycles: BTstack's flash writes are refused
+  while Core 1 serves the bus, which is the safe outcome (Core 1 can't be paused for a flash erase).
+  Pair the speaker again after power-on.
+- **6522 timer details** differ slightly from the datasheet: a free-running T1 period is one cycle
+  short (latch + 1, not latch + 2), a one-shot T1 reloads from the latch after it fires, and T2 keeps
+  counting in pulse-counting mode. `tests/host` lists these as known differences.
+- `CMakeLists.txt` mentions `test/ssi263_mock.c` and `test/usb_dev_selftest.c`, which aren't in
+  the repository; they are only used when present, so the build doesn't need them.
+
 ## Releases and verifying downloads
 
 Releases are numbered after the a2picoMb version they are built on, plus a data port revision:

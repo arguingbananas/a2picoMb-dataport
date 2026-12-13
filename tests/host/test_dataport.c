@@ -252,6 +252,25 @@ static void test_window(void) {
     CHECK(dp_underruns > 0 && rd(5) == (dp_underruns & 0xFF), "stepping past the ring counts underruns");
 }
 
+// A new upload starts the window at block 0 again, even for a player that doesn't write $C0n1 first
+// (test_window left the read position well into the old clip).
+static void test_upload_rewinds(void) {
+    static uint8_t clip[NFRAMES * (A2PC_FRAME + A2PC_FRAME / 64) + A2PC_HEADER];
+    size_t n = make_v1(clip);
+    CHECK(dp_rd > 8, "the window is past block 8 before the new upload (block %u)", (unsigned)dp_rd);
+    uint8_t st = upload(clip, n, NULL);
+    CHECK(st == DP_UP_OK && dp_rd == 0, "a new upload rewinds the window (status %u, block %u)", st, (unsigned)dp_rd);
+    int c = 0;
+    while (!rd(2) && c++ < 100) dp_task();
+    int bad = 0;
+    for (uint32_t a = 0; a < DP_BLOCK; a++) {
+        dp_test_bus = 0xEE;
+        dp_window_read(a);
+        bad += dp_test_bus != frames[0][a];
+    }
+    CHECK(rd(2) == 1 && bad == 0, "...and serves the new clip's block 0 with no restart (%d bytes wrong)", bad);
+}
+
 // A new upload begun while Core 0 finishes checking the last one (a host retrying, say) must not
 // be lost: Core 0's result for the old upload must not overwrite the new one's "receiving".
 static void test_upload_race(int where) {
@@ -308,6 +327,7 @@ int main(void) {
     test_stream();
     test_too_big();
     test_window();
+    test_upload_rewinds();
     test_upload_race(1);                                      // just before Core 0 publishes its verdict
     test_upload_race(2);                                      // after its last look, before it stores it
     test_upload_race(3);                                      // as it starts checking (the header fails)

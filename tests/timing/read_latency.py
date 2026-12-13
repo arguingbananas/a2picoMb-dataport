@@ -8,6 +8,8 @@ started waits for that tick. This test loads the firmware ELF into Unicorn, emul
 registers board() uses (FSTAT, RXF, TXF, IRQ) and the SIO, runs board() to its idle loop, then for
 each timer state raises a sync IRQ and drops a read of $Cn02 into the address FIFO d cycles later,
 for every d, and measures the cycles until the data is pushed to the read state machine's TX FIFO.
+In a data port build (A2PICOMB_DATAPORT) it then does the same for the data port's reads: the $C0nE
+byte stream, the $C800 window, the $Cn10 ID and the $C0n2/$C0nA status registers.
 
 Cycles are estimated from the instructions executed, with a simple Cortex-M33 model (see COST):
 the same model for every build, so builds compare fairly; absolute numbers are estimates.
@@ -15,7 +17,8 @@ the same model for every build, so builds compare fairly; absolute numbers are e
   python3 tests/timing/read_latency.py build/a2picoMb-USB-DEV_x.elf [--max-extra 8] [--budget 70] [--trace]
 
 Pass/fail: a timer event (underflow, IRQ change) must not add more than --max-extra cycles to the
-worst case of an ordinary tick. That holds whatever the cost model's absolute calibration. The
+worst case of an ordinary tick; in a data port build, the same for each data port read (how each
+compares with the slowest Mockingboard read is reported too). That holds whatever the cost model's absolute calibration. The
 absolute --budget (AGENTS.md: 70 cycles at 200 MHz) is reported against the estimate; add
 --strict to fail on it too. Exit status 1 on failure. Needs: unicorn, capstone, pyelftools (and a host C
 compiler, to read the VIA struct offsets from mb_core/include).
@@ -95,6 +98,7 @@ class Board:
         self.idle_reached = False
         self.trace = None
         self.limit = None
+        self.read_word = READ_WORD
 
     def patch_gpio_coprocessor(self):
         """The RP2350's GPIO coprocessor (p0: gpio_set_dir, gpio_put and friends in the fast
@@ -170,7 +174,7 @@ class Board:
             return (0xF << 24) | (rxempty << 8)                # all TX FIFOs empty
         if off == 0x020 + 4 * SM_ADDR:
             self.addr_ready = False
-            return READ_WORD
+            return self.read_word
         if off == 0x030:                                       # IRQ
             return 1 if self.irq0 else 0
         return 0
@@ -260,6 +264,15 @@ def set_state(b, off, state):
         put(via, "ier", state.get("ier", 0))
 
 
+# Data port reads (slot 5): the address word's low 12 bits are A0-A11, as for $Cn02 above.
+DP_READS = [
+    ("$C0nE stream byte", 0x0DE | RW_BIT, {}),
+    ("$C800 window", 0x800 | RW_BIT, {"dp_active": 1}),
+    ("$Cn10 ID", 0x510 | RW_BIT, {}),
+    ("$C0n2 block ready", 0x0D2 | RW_BIT, {}),
+    ("$C0nA upload status", 0x0DA | RW_BIT, {}),
+]
+
 STATES = [
     {"name": "no timer due", "underflow": []},
     {"name": "T2 rolls over (VIA 0)", "underflow": [(0, 2)]},
@@ -294,6 +307,7 @@ def main():
     print("  %-30s %4d cycles" % ("read, no tick running", base))
     over = extra_fail = False
     ordinary = None
+    max_extra_seen = 0
     for st in STATES:
         worst, worst_d, worst_trace, worst_arr = -1, None, None, 0
         for d in range(0, a.max_delay + 1):
@@ -311,6 +325,7 @@ def main():
         if ordinary is None:
             ordinary = worst
         extra = worst - ordinary
+        max_extra_seen = max(max_extra_seen, extra)
         bad = extra > a.max_extra
         extra_fail |= bad
         over |= worst > a.budget
@@ -320,7 +335,37 @@ def main():
             print("      (cycle, address, instruction; the read arrives at cycle %d)" % worst_arr)
             for cyc, pc, text in worst_trace:
                 print("      %6d  %08X  %s%s" % (cyc, pc, text, "   <- read arrives" if cyc - 2 < worst_arr <= cyc else ""))
-    fail = extra_fail or (a.strict and over)
+    dp_fail = False
+    if "dp_active" in b.sym:
+        via_worst = ordinary + max(0, max_extra_seen)
+        print("  data port reads: worst on an ordinary tick, then with any timer event (the same --max-extra rule),")
+        print("  and against the slowest Mockingboard read above (%d, reported only):" % via_worst)
+        for name, word, pokes in DP_READS:
+            per_state = []
+            for st in STATES:
+                worst = -1
+                for d in range(0, a.max_delay + 1):
+                    b.restore()
+                    set_state(b, off, st)
+                    for sym, val in pokes.items():
+                        b.uc.mem_write(b.sym[sym][0], bytes([val]))
+                    b.read_word = word
+                    b.irq0 = True
+                    b.arrive_at = d
+                    b.run(b.uc.reg_read(UC_ARM_REG_PC), 20000)
+                    if b.pushed is None or b.arrived is None:
+                        raise SystemExit("%s, d=%d: the read was never answered" % (name, d))
+                    worst = max(worst, b.pushed - b.arrived)
+                per_state.append(worst)
+            b.read_word = READ_WORD
+            plain, worst = per_state[0], max(per_state)
+            bad = worst - plain > a.max_extra
+            dp_fail |= bad
+            print("  %-30s %4d cycles on an ordinary tick, %4d worst (%+d), %+d vs the Mockingboard read  %s" % (
+                name, plain, worst, worst - plain, worst - via_worst, "FAIL" if bad else "ok"))
+        if dp_fail:
+            print("result: FAIL: a timer event delays a data port read by more than %d cycles" % a.max_extra)
+    fail = extra_fail or dp_fail or (a.strict and over)
     if extra_fail:
         print("result: FAIL: a timer event delays a read by more than %d cycles beyond an ordinary tick" % a.max_extra)
     elif over:
