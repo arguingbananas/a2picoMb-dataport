@@ -14,6 +14,9 @@ data port revision. a2picoMb's own changes are in its
   whole packet, 15-20 ms, at once). `tests/hardware/ay_samples.py` checks it on a real Apple II.
 - Bluetooth: the SBC encoder is primed with one silent frame when the speaker agrees its settings, so
   the frame length is known before the first packet (it used to read 0 until then).
+- Bluetooth build: audio is sent at the right pace on speakers that take more than 5 SBC frames per
+  packet (it used to play up to ~40% fast and drop out), and a packet no longer runs one byte over
+  the speaker's limit.
 
 ## 2026-12-11-dp1
 
