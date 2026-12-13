@@ -36,7 +36,8 @@ extern "C" {
 
 // Writes wait in the queue until the renderer reaches their time (a few ms, more over Bluetooth),
 // so the queue holds more than one render block's worth: 1024 is ~12 ms of a 6502 writing as fast
-// as it can, and ~125 ms of 8 kHz sample playback.
+// as it can, and ~125 ms of 8 kHz sample playback. A queue past 3/4 full is drained at once (the
+// writes lose their timing, not their effect), so a stalled renderer never drops writes.
 #define AUDIO_QUEUE_CAPACITY 1024
 
 // Audio event types

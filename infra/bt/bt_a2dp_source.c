@@ -214,12 +214,18 @@ static void a2dp_timer_start(a2dp_source_context_t *context) {
     context->max_media_payload_size = btstack_min(a2dp_max_media_payload_size(context->a2dp_cid, context->local_seid), SBC_STORAGE_SIZE);
     // As many SBC frames go in each packet as fit (see fill_sbc_audio_buffer); the timer must send
     // packets as fast as that much audio plays, not at a fixed 5 frames' pace.
-    context->samples_per_packet = 640;
+    uint32_t frames = 0;
     if (sbc_encoder_instance && context->max_media_payload_size > 1) {
         uint16_t sbc_len = sbc_encoder_instance->sbc_buffer_length(&sbc_encoder_state);
-        uint32_t frames = sbc_len ? (context->max_media_payload_size - 1u) / sbc_len : 0;
-        context->samples_per_packet = (frames ? frames : 1) * sbc_encoder_instance->num_audio_frames(&sbc_encoder_state);
+        frames = sbc_len ? (context->max_media_payload_size - 1u) / sbc_len : 0;
     }
+    if (frames == 0) {
+        // Not even one frame fits (or the encoder isn't set up): every packet would be empty.
+        printf("[BT] Media payload %u bytes: no SBC frame fits, not streaming\n", context->max_media_payload_size);
+        context->streaming = 0;
+        return;
+    }
+    context->samples_per_packet = frames * sbc_encoder_instance->num_audio_frames(&sbc_encoder_state);
     printf("[BT] Media payload %u bytes: %" PRIu32 " samples per packet\n",
            context->max_media_payload_size, context->samples_per_packet);
     context->pkt_head = 0;
