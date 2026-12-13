@@ -409,6 +409,11 @@ void mb_core_task(void);
 // ay_audio_produce_pcm() calls mb_core_apply_due_events() to apply each write at its own sample.
 void mb_core_produce_pcm(int16_t *pcm_buffer, int num_samples);
 
+// For a backend that renders several blocks at once (Bluetooth: a whole packet of SBC frames when it
+// is due): call this first with the total, then mb_core_produce_pcm() for each part. The timeline is
+// then placed for the whole burst, so its last part still ends behind real time.
+void mb_core_begin_render(int total_samples);
+
 // For ay_audio_produce_pcm(): apply the AY writes due by this sample of the block being rendered;
 // returns the sample at which the next one is due (num_samples if none is due in this block).
 int mb_core_apply_due_events(int sample);

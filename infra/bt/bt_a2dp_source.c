@@ -76,6 +76,7 @@ static btstack_sbc_encoder_bluedroid_t sbc_encoder_state;
 static uint8_t sdp_a2dp_source_service_buffer[150];
 static a2dp_source_context_t media_tracker;
 static bt_a2dp_pcm_callback_t pcm_data_callback = NULL;
+static bt_a2dp_begin_callback_t begin_data_callback = NULL;
 
 static bd_addr_t remote_device_addr;
 static bool scan_active = false;
@@ -141,7 +142,13 @@ static int fill_sbc_audio_buffer(a2dp_source_context_t *context, uint8_t slot) {
     uint8_t *pkt_buf = context->packet_buffers[slot];
     uint16_t pkt_len = 0;
 
-    while ((context->max_media_payload_size - pkt_len) >= sbc_buffer_length) {
+    // As many SBC frames as fit in the payload, all rendered now, one after another.
+    int frames = sbc_buffer_length ? context->max_media_payload_size / sbc_buffer_length : 0;
+    if (begin_data_callback && frames > 0) {
+        begin_data_callback(frames * (int)num_audio_samples);
+    }
+
+    for (int f = 0; f < frames; f++) {
         int16_t pcm_frame[256 * NUM_CHANNELS];
         pcm_data_callback(pcm_frame, num_audio_samples);
 
@@ -338,6 +345,15 @@ static void a2dp_source_packet_handler(uint8_t packet_type, uint16_t channel, ui
                                         sbc_configuration.allocation_method, sbc_configuration.sampling_frequency,
                                         sbc_configuration.max_bitpool_value,
                                         sbc_configuration.channel_mode);
+        {
+            // The encoder reports its frame length only after packing a frame, and the packet size
+            // is worked out from it before the first packet: encode one silent frame now.
+            static const int16_t silence[256 * NUM_CHANNELS];
+            sbc_encoder_instance->encode_signed_16(&sbc_encoder_state, silence, media_tracker.packet_buffers[0]);
+        }
+        printf("[BT] SBC bitpool %d, %u-byte frames of %u samples\n", sbc_configuration.max_bitpool_value,
+               sbc_encoder_instance->sbc_buffer_length(&sbc_encoder_state),
+               sbc_encoder_instance->num_audio_frames(&sbc_encoder_state));
         break;
 
     case A2DP_SUBEVENT_STREAM_ESTABLISHED:
@@ -383,8 +399,9 @@ static void a2dp_source_packet_handler(uint8_t packet_type, uint16_t channel, ui
     }
 }
 
-bool bt_a2dp_source_init(bt_a2dp_pcm_callback_t callback) {
+bool bt_a2dp_source_init(bt_a2dp_pcm_callback_t callback, bt_a2dp_begin_callback_t begin_callback) {
     pcm_data_callback = callback;
+    begin_data_callback = begin_callback;
     memset(&media_tracker, 0, sizeof(media_tracker));
     media_tracker.pkt_head = 0;
     media_tracker.pkt_tail = 0;

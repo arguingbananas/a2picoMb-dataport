@@ -265,9 +265,11 @@ void mb_core_task(void) {
     }
 }
 
-void mb_core_produce_pcm(int16_t *pcm_buffer, int num_samples) {
+// Places the timeline for the next `total_samples` of audio, rendered now: their last sample ends
+// MB_RENDER_MARGIN_US behind real time, so every write they cover is already queued.
+static void place_timeline(int total_samples) {
     uint32_t now = mb_event_now();
-    uint32_t span = (uint32_t)num_samples * MB_SAMPLE_Q8;
+    uint32_t span = (uint32_t)total_samples * MB_SAMPLE_Q8;
     uint32_t target = (now << 8) - span - (MB_RENDER_MARGIN_US << 8);
     int32_t err = (int32_t)(target - render_q8);
     if (!render_valid || (now - render_last_us) >= MB_RENDER_IDLE_US ||
@@ -278,11 +280,25 @@ void mb_core_produce_pcm(int16_t *pcm_buffer, int num_samples) {
         render_q8 += (uint32_t)(err >> MB_RENDER_SLEW_SHIFT);
     }
     render_last_us = now;
+}
 
+static int burst_left;                  // samples of a mb_core_begin_render() burst still to come
+
+void mb_core_begin_render(int total_samples) {
+    place_timeline(total_samples);
+    burst_left = total_samples;
+}
+
+void mb_core_produce_pcm(int16_t *pcm_buffer, int num_samples) {
+    if (burst_left > 0) {
+        burst_left -= num_samples;      // part of a burst: the timeline was placed for all of it
+    } else {
+        place_timeline(num_samples);
+    }
     block_q8 = render_q8;
     block_len = num_samples;
     ay_audio_produce_pcm(pcm_buffer, num_samples);   // calls mb_core_apply_due_events()
-    render_q8 += span;
+    render_q8 += (uint32_t)num_samples * MB_SAMPLE_Q8;
 }
 
 uint32_t mb_core_get_pcm_calls(void) {

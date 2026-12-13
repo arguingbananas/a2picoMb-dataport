@@ -11,9 +11,12 @@
 #include <stdbool.h>
 
 typedef void (*bt_a2dp_pcm_callback_t)(int16_t *buffer, int num_samples);
+// Called before each packet's audio is rendered, with the packet's total samples; the PCM callback
+// then follows once per SBC frame, straight away (mb_core_begin_render).
+typedef void (*bt_a2dp_begin_callback_t)(int total_samples);
 
-// Initialize Bluetooth CYW43 and BTstack A2DP Source
-bool bt_a2dp_source_init(bt_a2dp_pcm_callback_t callback);
+// Initialize Bluetooth CYW43 and BTstack A2DP Source (begin_callback may be NULL)
+bool bt_a2dp_source_init(bt_a2dp_pcm_callback_t callback, bt_a2dp_begin_callback_t begin_callback);
 
 // Non-blocking poll for Core 0 loop (calls cyw43_arch_poll)
 void bt_a2dp_source_poll(void);
