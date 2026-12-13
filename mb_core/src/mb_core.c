@@ -206,6 +206,11 @@ void mb_core_audio_init(void) {
 #define MB_RENDER_SNAP_US   30000
 #define MB_RENDER_IDLE_US   100000u     // no block for this long: apply writes as they come
 #define MB_RENDER_SLEW_SHIFT 5          // each block corrects 1/32 of the timeline's error
+// A queue fuller than this is drained at once by mb_core_task() even while blocks are rendered, down
+// to MB_QUEUE_DRAIN_TO, so a stalled renderer (Bluetooth RF stall, a USB host that stops pulling
+// audio) or a very fast writer loses timing, never writes.
+#define MB_QUEUE_DRAIN_ABOVE (AUDIO_QUEUE_CAPACITY * 3 / 4)
+#define MB_QUEUE_DRAIN_TO    (AUDIO_QUEUE_CAPACITY / 2)
 
 static bool     render_valid;
 static uint32_t render_q8;              // time of the next block's first sample
@@ -247,8 +252,12 @@ void mb_core_task(void) {
         ssi263_tick(&mb_ssi263, now_us);
     }
 
-    // While blocks are being produced, they apply the writes, each at its time.
-    bool rendering = render_valid && (mb_event_now() - render_last_us) < MB_RENDER_IDLE_US;
+    // While blocks are being produced, they apply the writes, each at its time. Once they stop, the
+    // timeline is dropped (so the 32-bit idle test can't wrap round to "rendering" again).
+    if (render_valid && (mb_event_now() - render_last_us) >= MB_RENDER_IDLE_US) {
+        render_valid = false;
+    }
+    bool rendering = render_valid;
 
     for (int q = 0; q < MB_NUM_QUEUES; q++) {
         audio_queue_t *queue = &mb_audio_queues[q];
@@ -258,9 +267,11 @@ void mb_core_task(void) {
         }
 
         ay_event_t ev;
-        while (!rendering && audio_queue_pop(queue, &ev)) {
+        uint32_t keep = !rendering ? 0u : (used > MB_QUEUE_DRAIN_ABOVE ? MB_QUEUE_DRAIN_TO : used);
+        while (used > keep && audio_queue_pop(queue, &ev)) {
             audio_event_count[q]++;
             ay_audio_handle_event(q, &ev);
+            used--;
         }
     }
 }
@@ -272,8 +283,12 @@ static void place_timeline(int total_samples) {
     uint32_t span = (uint32_t)total_samples * MB_SAMPLE_Q8;
     uint32_t target = (now << 8) - span - (MB_RENDER_MARGIN_US << 8);
     int32_t err = (int32_t)(target - render_q8);
+    // Snap after a stall (the timeline far behind), or as soon as these samples would end after now
+    // (blocks rendered back to back: a USB prefill, a late Bluetooth timer catching up), since writes
+    // the 6502 hasn't made yet would then land together at the start of the next block. Stepping
+    // back is harmless: writes already applied stay applied.
     if (!render_valid || (now - render_last_us) >= MB_RENDER_IDLE_US ||
-        err > (MB_RENDER_SNAP_US << 8) || err < -(MB_RENDER_SNAP_US << 8)) {
+        err > (MB_RENDER_SNAP_US << 8) || err < -(int32_t)(MB_RENDER_MARGIN_US << 8)) {
         render_q8 = target;
         render_valid = true;
     } else {

@@ -12,6 +12,9 @@ data port revision. a2picoMb's own changes are in its
   coarse alias: an 8 kHz voice was cut to one level per block. Music sounds the same, now about 3.5 ms
   behind the Apple II on USB (a block plus a 2 ms margin; more over Bluetooth, which renders a
   whole packet, 15-20 ms, at once). `tests/hardware/ay_samples.py` checks it on a real Apple II.
+  If the audio stalls with the stream still open, writes are applied at once rather than dropped.
+  SSI-263 speech isn't delayed the same way yet, so a phoneme starts about 3.5 ms (USB) or 20 ms
+  (Bluetooth) before AY sound written at the same moment.
 - Bluetooth: the SBC encoder is primed with one silent frame when the speaker agrees its settings, so
   the frame length is known before the first packet (it used to read 0 until then).
 - Bluetooth build: audio is sent at the right pace on speakers that take more than 5 SBC frames per

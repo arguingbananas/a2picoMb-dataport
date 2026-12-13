@@ -274,7 +274,7 @@ static int play_samples(uint32_t t0, int n, double period_us, int blocks) {
 
 /* The writes made by play_*() from stub_applied[first] on: each applied once, in order, at its own
  * sample (5-6 apart, as written every 125.4 us), at a steady delay. */
-static void check_samples(int first, int n, const char *how) {
+static void check_samples_ex(int first, int n, const char *how, int steady) {
     int vol = 0, bad_order = 0, bad_gap = 0, clumped = 0;
     long prev = -1;
     double lag_min = 1e9, lag_max = -1e9;
@@ -298,7 +298,13 @@ static void check_samples(int first, int n, const char *how) {
     CHECK(clumped == 0 && bad_gap == 0,
           "%s: each at its own sample, 5-6 samples apart like the 6502 wrote them (%d share a sample, %d off)",
           how, clumped, bad_gap);
-    CHECK(lag_max - lag_min <= 2.0, "%s: at a steady delay (spread %.2f samples)", how, lag_max - lag_min);
+    if (steady) {
+        CHECK(lag_max - lag_min <= 2.0, "%s: at a steady delay (spread %.2f samples)", how, lag_max - lag_min);
+    }
+}
+
+static void check_samples(int first, int n, const char *how) {
+    check_samples_ex(first, n, how, 1);
 }
 
 static void test_ay_writes_timed(void) {
@@ -326,6 +332,92 @@ static void test_ay_writes_bursts(void) {
         CHECK(n == 400, "%s: all 400 writes made (%d)", how, n);
         check_samples(first, n, how);
     }
+}
+
+static void test_ay_writes_after_prefill(void) {
+    /* A USB stream opens: the backend fills its ring buffer at once (~8 blocks back to back), then
+     * renders a block every BLOCK_US. Writes from the very start must still each get their own
+     * sample: the timeline may not be left ahead of real time by the burst. */
+    timed_start();
+    uint32_t t0 = mb_host_time_us;
+    ay_write(LEFT, 7, 0x3F);
+    static int16_t pcm[BLOCK * 2];
+    for (int i = 0; i < 8; i++) mb_core_produce_pcm(pcm, BLOCK);
+    int first = stub_applied_n;
+    int n = play_samples(t0 + 100, 400, 1e6 / 7972, 60);
+    CHECK(n == 400, "USB prefill: all 400 writes made (%d)", n);
+    check_samples(first, n, "USB prefill");
+}
+
+static void test_ay_writes_late_packet(void) {
+    /* Bluetooth: the timer fires 15 ms late for one packet, then renders the next straight after
+     * (1 ms later) to catch up. No two writes may share a sample. (The late packet leaves the
+     * timeline behind real time and the catch-up brings it back, so this held before the forward
+     * snap too; it guards the snap's handling of both.) */
+    timed_start();
+    uint32_t t0 = mb_host_time_us;
+    ay_write(LEFT, 7, 0x3F);
+    int first = stub_applied_n;
+    static int16_t pcm[512 * 2];
+    const int frames = 7, frame = 128, packets = 12, n = 400;
+    double packet_us = frames * frame * 1000000.0 / 44100, period_us = 1e6 / 7972;
+    int k = 0;
+    for (int b = 0; b < packets; b++) {
+        double late = (b == 4) ? 15000 : (b == 5) ? 16000 - packet_us : 0;
+        uint32_t at = t0 + (uint32_t)(b * packet_us + late);
+        while (k < n && t0 + 100 + (uint32_t)(k * period_us) < at) {
+            mb_host_time_us = t0 + 100 + (uint32_t)(k * period_us);
+            ay_write(LEFT, 8, k & 15);
+            k++;
+        }
+        mb_host_time_us = at;
+        mb_core_begin_render(frames * frame);
+        for (int f = 0; f < frames; f++) mb_core_produce_pcm(pcm, frame);
+    }
+    CHECK(k == n, "late packet: all %d writes made (%d)", n, k);
+    check_samples_ex(first, k, "late packet", 0);
+}
+
+static void test_ay_writes_stalled_renderer(void) {
+    /* Blocks stop coming but the stream is still open (Bluetooth RF stall, USB host not pulling):
+     * a fast writer fills the queue. mb_core_task() drains it before it overflows: writes lose
+     * their timing, never their effect. */
+    timed_start();
+    static int16_t pcm[BLOCK * 2];
+    mb_core_produce_pcm(pcm, BLOCK);            /* a renderer is active */
+    stub_applied_n = 0;
+    uint32_t over0 = mb_audio_queues[0].overflow_count;
+    int n = 3000;
+    for (int i = 0; i < n; i++) {
+        ay_write(LEFT, 8, i & 15);
+        if (i % 50 == 49) mb_core_task();      /* the main loop keeps running */
+    }
+    int bad_order = 0;
+    for (int i = 0; i < stub_applied_n; i++) {
+        if (stub_applied[i].value != (i & 15)) bad_order++;
+    }
+    uint32_t left = mb_audio_queues[0].head - mb_audio_queues[0].tail;
+    CHECK(mb_audio_queues[0].overflow_count == over0, "a stalled renderer drops no writes (%u dropped)",
+          (unsigned)(mb_audio_queues[0].overflow_count - over0));
+    CHECK(stub_applied_n + (int)left == n && bad_order == 0,
+          "the oldest are applied at once, in order (%d applied, %u queued, %d out of order)",
+          stub_applied_n, (unsigned)left, bad_order);
+}
+
+static void test_ay_writes_idle_wrap(void) {
+    /* Long after the stream stopped, the 32-bit microsecond clock wraps round to the last block's
+     * time: writes must still apply at once. */
+    timed_start();
+    static int16_t pcm[BLOCK * 2];
+    mb_core_produce_pcm(pcm, BLOCK);
+    mb_host_time_us += 200000;
+    mb_core_task();                             /* the stream has stopped */
+    mb_host_time_us += 0xFFFFFFFFu - 200000u + 50000u;   /* 2^32 us later, +50 ms */
+    stub_applied_n = 0;
+    ay_write(LEFT, 9, 0x07);
+    mb_core_task();
+    CHECK(stub_applied_n == 1 && stub_applied[0].sample == -1,
+          "71.6 minutes after the stream stopped, writes still apply at once (%d applied)", stub_applied_n);
 }
 
 static void test_ay_writes_timeline_drift(void) {
@@ -405,6 +497,10 @@ int main(void) {
     test_ay_writes_queued();
     test_ay_writes_timed();
     test_ay_writes_bursts();
+    test_ay_writes_after_prefill();
+    test_ay_writes_late_packet();
+    test_ay_writes_stalled_renderer();
+    test_ay_writes_idle_wrap();
     test_ay_writes_timeline_drift();
     test_ay_writes_without_renderer();
     printf("mb_core host tests: %d checks, %d failed, %d known difference(s) from the 6522 datasheet\n",

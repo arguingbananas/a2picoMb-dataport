@@ -55,19 +55,25 @@ def main():
     s.send_blob(open(os.path.join(HERE, "aysample.bin"), "rb").read(), CODE)
 
     want = int(SECONDS * RATE)
-    chunks, got, done = [], [0], threading.Event()
+    chunks, done, lock = [], threading.Event(), threading.Lock()
+    rec = {"total": 0, "start": None}       # frames recorded; frame count when the program started
 
     def cb(data, frames, _time, _status):
-        chunks.append(data.copy())
-        got[0] += frames
-        if got[0] >= int((SKIP + SECONDS) * RATE):
-            done.set()
+        with lock:
+            chunks.append(data.copy())
+            rec["total"] += frames
+            if rec["start"] is not None and rec["total"] - rec["start"] >= int((SKIP + SECONDS) * RATE):
+                done.set()
     with sd.InputStream(device=dev, channels=2, samplerate=RATE, dtype="int16", callback=cb):
         time.sleep(0.3)                     # the stream is up before the tone starts
-        chunks.clear(); got[0] = 0
-        s.finish(CODE)
+        with lock:
+            rec["start"] = rec["total"]
+        if not s.finish(CODE):
+            print("note: no acknowledgement of the start (aysample has most likely started anyway)")
         done.wait(SKIP + SECONDS + 3)
-    x = np.concatenate(chunks)[int(SKIP * RATE):][:want] if chunks else np.zeros((0, 2))
+    with lock:
+        allx = np.concatenate(chunks) if chunks else np.zeros((0, 2))
+    x = allx[rec["start"] + int(SKIP * RATE):][:want]
     time.sleep(1.0)                         # the program ends; the receiver listens again
     if len(x) < want:
         print("FAIL the stream delivered %d of %d frames" % (len(x), want)); sys.exit(1)
