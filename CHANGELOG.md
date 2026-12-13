@@ -6,6 +6,8 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
+## 2026-12-11-dp1
+
 - First release, built on a2picoMb 2026-12-11 (with its VIA `$FFFF` timer fix, #16, from `main`).
 - The data port alongside the Mockingboard (build option `A2PICOMB_DATAPORT`, file
   `a2picoMb-USB-DEV-DP_<version>.uf2`): clip uploads checked by CRC, the `$C800` block window for
