@@ -133,8 +133,8 @@ These are a2picoMb-dataport's, not upstream a2picoMb's.
   UndefinedBehaviorSanitizer:
   `make -C tests/host clean && make -C tests/host CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=all"`.
 - **Compiler warnings:** CI builds every firmware variant with `CFLAGS="-Wall -Wextra
-  -Wno-unused-parameter"` (CFLAGS, not `-DCMAKE_C_FLAGS`, which would replace the SDK's own flags)
-  and `tests/check_warnings.py BUILD.log` fails on any warning in this project's code that isn't
+  -Wno-unused-parameter"` (CFLAGS, not `-DCMAKE_C_FLAGS`, which would replace the SDK's own flags;
+  CMake reads it only when it first configures a build directory, so use a fresh one) and `tests/check_warnings.py BUILD.log` fails on any warning in this project's code that isn't
   in `tests/warnings-baseline.txt` (a2picoMb's existing ones).
 - **Python:** the tools in `tests/timing` and `tests/hardware` need Python 3.12 or newer (numpy
   2.5 in `tests/hardware/requirements.txt` requires it; CI uses 3.12). `tests/check_warnings.py`

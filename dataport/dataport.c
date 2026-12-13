@@ -59,7 +59,10 @@ static uint32_t check_gen;        // the upload being checked or decoded (its dp
 // only if no upload has begun since (dp_up_gen unchanged), checked again after storing it: a begin
 // that lands in between is undone at once. With interrupts off this takes a few dozen cycles, while
 // the Apple II needs microseconds between a begin and its first byte; it runs from RAM, so a flash
-// cache miss can't stretch that. Returns whether the verdict stands.
+// cache miss can't stretch that. If something did stretch it (bus contention, say), a first byte
+// arriving while the verdict is up would be dropped; the upload then starts "2PC" instead of "A2PC",
+// the header check reports BAD and the host sends it again: a retry, never a wrong clip.
+// Returns whether the verdict stands.
 static bool __noinline __not_in_flash_func(publish)(uint32_t state, uint32_t nframes, uint32_t slen) {
     HOOK(1);
     uint32_t irq = save_and_disable_interrupts();
@@ -122,7 +125,7 @@ void dp_task(void) {
         }
         have = ok && dec.version == 1;              // version 2: the Apple II decodes it from the stream
         printf("[DP] clip v%u: %lu bytes, %s, %lu frames\n", dec.version, (unsigned long)dp_up_len,
-               ok ? "OK" : "BAD CRC", (unsigned long)dp_nframes);
+               ok ? "OK" : "BAD CRC", (unsigned long)(ok ? dec.frames : 0));
         return;
     }
 

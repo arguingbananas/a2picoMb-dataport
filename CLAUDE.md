@@ -21,7 +21,8 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
     cmake --build build                     # build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
     make -C tests/host                      # smoke + unit tests (mb_core and data port), seconds
     python3 tests/timing/read_latency.py build/<variant>.elf   # Core 1 read deadline, per build
-    CFLAGS="-Wall -Wextra -Wno-unused-parameter" cmake ... && cmake --build build 2>&1 | tee build.log
+    rm -rf build-warn && CFLAGS="-Wall -Wextra -Wno-unused-parameter" cmake -B build-warn ... \
+      && cmake --build build-warn 2>&1 | tee build.log   # a fresh dir: CMake reads CFLAGS only once
     python3 tests/check_warnings.py build.log                    # no new compiler warnings
 
 CI (`.github/workflows/ci.yml`) runs the host tests (also under ASan/UBSan), all three variants
