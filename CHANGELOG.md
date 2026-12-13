@@ -10,8 +10,10 @@ data port revision. a2picoMb's own changes are in its
   at the start of each audio block (~1.45 ms on USB), so anything that writes faster than that, like
   sample playback through the volume registers (Mockingboard speech and drum players), came out as a
   coarse alias: an 8 kHz voice was cut to one level per block. Music sounds the same, now about 3.5 ms
-  behind the Apple II on USB (a block plus a 2 ms margin; more over Bluetooth, which renders in
-  larger blocks). `tests/hardware/ay_samples.py` checks it on a real Apple II.
+  behind the Apple II on USB (a block plus a 2 ms margin; more over Bluetooth, which renders a
+  whole packet, 15-20 ms, at once). `tests/hardware/ay_samples.py` checks it on a real Apple II.
+- Bluetooth: the SBC encoder is primed with one silent frame when the speaker agrees its settings, so
+  the frame length is known before the first packet (it used to read 0 until then).
 
 ## 2026-12-11-dp1
 

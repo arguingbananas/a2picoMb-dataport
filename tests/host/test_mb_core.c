@@ -244,31 +244,37 @@ static void timed_start(void) {
     stub_applied_n = 0;
 }
 
-/* The 6502 writes channel A's volume every `period_us` (sample playback); blocks are produced
- * every BLOCK_US, as the USB backend does. Returns the number of writes made. */
-static int play_samples(uint32_t t0, int n, double period_us, int blocks) {
+/* The 6502 writes channel A's volume every `period_us` (sample playback) while the backend renders.
+ * The USB backend renders one BLOCK every BLOCK_US. The Bluetooth backend renders a whole packet at
+ * once when it is due: `frames` SBC frames of `frame` samples back to back, at the same moment.
+ * Returns the number of writes made. */
+static int play_bursts(uint32_t t0, int n, double period_us, int packets, int frames, int frame) {
+    static int16_t pcm[512 * 2];
+    double packet_us = frames * frame * 1000000.0 / 44100;
     int k = 0;
-    for (int b = 0; b < blocks; b++) {
-        uint32_t at = t0 + (uint32_t)(b * BLOCK_US);
+    for (int b = 0; b < packets; b++) {
+        uint32_t at = t0 + (uint32_t)(b * packet_us);
         while (k < n && t0 + (uint32_t)(k * period_us) < at) {
             mb_host_time_us = t0 + (uint32_t)(k * period_us);
             ay_write(LEFT, 8, k & 15);
             k++;
         }
         mb_host_time_us = at;
-        static int16_t pcm[BLOCK * 2];
-        mb_core_produce_pcm(pcm, BLOCK);
+        mb_core_begin_render(frames * frame);
+        for (int f = 0; f < frames; f++) {
+            mb_core_produce_pcm(pcm, frame);
+        }
     }
     return k;
 }
 
-static void test_ay_writes_timed(void) {
-    timed_start();
-    uint32_t t0 = mb_host_time_us;
-    /* latch register 8 and the mixer first, then 400 samples at 125.4 us (a2kit's 7,972 Hz) */
-    ay_write(LEFT, 7, 0x3F);
-    int first = stub_applied_n;
-    int n = play_samples(t0 + 100, 400, 1e6 / 7972, 60);
+static int play_samples(uint32_t t0, int n, double period_us, int blocks) {
+    return play_bursts(t0, n, period_us, blocks, 1, BLOCK);
+}
+
+/* The writes made by play_*() from stub_applied[first] on: each applied once, in order, at its own
+ * sample (5-6 apart, as written every 125.4 us), at a steady delay. */
+static void check_samples(int first, int n, const char *how) {
     int vol = 0, bad_order = 0, bad_gap = 0, clumped = 0;
     long prev = -1;
     double lag_min = 1e9, lag_max = -1e9;
@@ -287,12 +293,39 @@ static void test_ay_writes_timed(void) {
         prev = a->sample;
         vol++;
     }
-    CHECK(vol == n && n == 400, "every write is applied, once (%d of %d)", vol, n);
-    CHECK(bad_order == 0, "in the order written (%d out of order)", bad_order);
+    CHECK(vol == n, "%s: every write is applied, once (%d of %d)", how, vol, n);
+    CHECK(bad_order == 0, "%s: in the order written (%d out of order)", how, bad_order);
     CHECK(clumped == 0 && bad_gap == 0,
-          "each at its own sample, 5-6 samples apart like the 6502 wrote them (%d share a sample, %d off)",
-          clumped, bad_gap);
-    CHECK(lag_max - lag_min <= 2.0, "at a steady delay (spread %.2f samples)", lag_max - lag_min);
+          "%s: each at its own sample, 5-6 samples apart like the 6502 wrote them (%d share a sample, %d off)",
+          how, clumped, bad_gap);
+    CHECK(lag_max - lag_min <= 2.0, "%s: at a steady delay (spread %.2f samples)", how, lag_max - lag_min);
+}
+
+static void test_ay_writes_timed(void) {
+    timed_start();
+    uint32_t t0 = mb_host_time_us;
+    /* latch register 8 and the mixer first, then 400 samples at 125.4 us (a2kit's 7,972 Hz) */
+    ay_write(LEFT, 7, 0x3F);
+    int first = stub_applied_n;
+    int n = play_samples(t0 + 100, 400, 1e6 / 7972, 60);
+    CHECK(n == 400, "USB blocks: all 400 writes made (%d)", n);
+    check_samples(first, n, "USB blocks");
+}
+
+static void test_ay_writes_bursts(void) {
+    /* Bluetooth: 5 and 7 SBC frames of 128 samples per packet (MTU 672 / 895 at bitpool 53). */
+    static const int frames[] = {5, 7};
+    for (int i = 0; i < 2; i++) {
+        timed_start();
+        uint32_t t0 = mb_host_time_us;
+        ay_write(LEFT, 7, 0x3F);
+        int first = stub_applied_n;
+        int n = play_bursts(t0 + 100, 400, 1e6 / 7972, 12, frames[i], 128);
+        char how[40];
+        snprintf(how, sizeof how, "Bluetooth, %d frames a packet", frames[i]);
+        CHECK(n == 400, "%s: all 400 writes made (%d)", how, n);
+        check_samples(first, n, how);
+    }
 }
 
 static void test_ay_writes_timeline_drift(void) {
@@ -371,6 +404,7 @@ int main(void) {
     test_ay_reset_and_inactive();
     test_ay_writes_queued();
     test_ay_writes_timed();
+    test_ay_writes_bursts();
     test_ay_writes_timeline_drift();
     test_ay_writes_without_renderer();
     printf("mb_core host tests: %d checks, %d failed, %d known difference(s) from the 6522 datasheet\n",

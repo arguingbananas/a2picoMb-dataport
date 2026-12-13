@@ -21,8 +21,9 @@ static bool backend_btstack_init(void) {
         return false;
     }
 
-    /* Initialize Bluetooth A2DP Source with PCM callback from mb_core */
-    if (!bt_a2dp_source_init(mb_core_produce_pcm)) {
+    /* Initialize Bluetooth A2DP Source with PCM callback from mb_core; each packet is rendered at
+     * once, so mb_core is told its length first (timed AY writes) */
+    if (!bt_a2dp_source_init(mb_core_produce_pcm, mb_core_begin_render)) {
         printf("[AUDIO] Failed to initialize Bluetooth A2DP Source\n");
         return false;
     }
