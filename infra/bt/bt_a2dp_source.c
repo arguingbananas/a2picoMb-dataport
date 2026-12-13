@@ -40,6 +40,7 @@ typedef struct {
     btstack_timer_source_t audio_timer;
     uint32_t stream_start_ms;
     uint32_t packets_scheduled;
+    uint32_t samples_per_packet;   // audio in each packet, for pacing (fixed for the stream)
     uint32_t stat_packets_generated;
     uint32_t stat_tx_wait_count;
     uint8_t packet_buffers[A2DP_PACKET_QUEUE_SIZE][SBC_STORAGE_SIZE];
@@ -142,8 +143,10 @@ static int fill_sbc_audio_buffer(a2dp_source_context_t *context, uint8_t slot) {
     uint8_t *pkt_buf = context->packet_buffers[slot];
     uint16_t pkt_len = 0;
 
-    // As many SBC frames as fit in the payload, all rendered now, one after another.
-    int frames = sbc_buffer_length ? context->max_media_payload_size / sbc_buffer_length : 0;
+    // As many SBC frames as fit in the payload after its frame count byte, all rendered now, one
+    // after another.
+    int frames = (sbc_buffer_length && context->max_media_payload_size > 1)
+                     ? (context->max_media_payload_size - 1) / sbc_buffer_length : 0;
     if (begin_data_callback && frames > 0) {
         begin_data_callback(frames * (int)num_audio_samples);
     }
@@ -162,6 +165,13 @@ static int fill_sbc_audio_buffer(a2dp_source_context_t *context, uint8_t slot) {
     return total_samples_read;
 }
 
+// When packet number packets_scheduled is due: the audio of the packets before it, at 44.1 kHz (the
+// only rate this source offers).
+static uint32_t a2dp_packet_due_ms(const a2dp_source_context_t *context) {
+    return context->stream_start_ms +
+           (uint32_t)((uint64_t)context->packets_scheduled * context->samples_per_packet * 1000ULL / 44100ULL);
+}
+
 static void audio_timeout_handler(btstack_timer_source_t *timer) {
     bt_timer_tick_count++;
     a2dp_source_context_t *context = (a2dp_source_context_t *)btstack_run_loop_get_timer_context(timer);
@@ -169,9 +179,9 @@ static void audio_timeout_handler(btstack_timer_source_t *timer) {
     if (!context->streaming) return;
 
     // 1. Calculate next target time based on absolute timeline (zero cumulative drift)
-    // 1 packet = 640 samples = 6400 / 441 ms (~14.51247 ms)
+    // 1 packet = samples_per_packet at 44.1 kHz (5 SBC frames = 640 samples = ~14.51 ms)
     context->packets_scheduled++;
-    uint32_t next_target_ms = context->stream_start_ms + (uint32_t)((uint64_t)context->packets_scheduled * 6400ULL / 441ULL);
+    uint32_t next_target_ms = a2dp_packet_due_ms(context);
     uint32_t now_ms = btstack_run_loop_get_time_ms();
 
     uint32_t delay_ms = 1;
@@ -188,7 +198,7 @@ static void audio_timeout_handler(btstack_timer_source_t *timer) {
         return;
     }
 
-    // 3. Generate 640 samples (5 SBC frames) into next available slot
+    // 3. Generate the next packet (samples_per_packet) into the next available slot
     fill_sbc_audio_buffer(context, context->pkt_head);
     context->pkt_head = (context->pkt_head + 1) % A2DP_PACKET_QUEUE_SIZE;
     context->pkt_count++;
@@ -202,6 +212,16 @@ static void audio_timeout_handler(btstack_timer_source_t *timer) {
 
 static void a2dp_timer_start(a2dp_source_context_t *context) {
     context->max_media_payload_size = btstack_min(a2dp_max_media_payload_size(context->a2dp_cid, context->local_seid), SBC_STORAGE_SIZE);
+    // As many SBC frames go in each packet as fit (see fill_sbc_audio_buffer); the timer must send
+    // packets as fast as that much audio plays, not at a fixed 5 frames' pace.
+    context->samples_per_packet = 640;
+    if (sbc_encoder_instance && context->max_media_payload_size > 1) {
+        uint16_t sbc_len = sbc_encoder_instance->sbc_buffer_length(&sbc_encoder_state);
+        uint32_t frames = sbc_len ? (context->max_media_payload_size - 1u) / sbc_len : 0;
+        context->samples_per_packet = (frames ? frames : 1) * sbc_encoder_instance->num_audio_frames(&sbc_encoder_state);
+    }
+    printf("[BT] Media payload %u bytes: %" PRIu32 " samples per packet\n",
+           context->max_media_payload_size, context->samples_per_packet);
     context->pkt_head = 0;
     context->pkt_tail = 0;
     context->pkt_count = 0;
@@ -222,7 +242,7 @@ static void a2dp_timer_start(a2dp_source_context_t *context) {
 
     // Calculate next target time (N=1) and set timer
     context->packets_scheduled = 1;
-    uint32_t next_target_ms = context->stream_start_ms + (uint32_t)((uint64_t)context->packets_scheduled * 6400ULL / 441ULL);
+    uint32_t next_target_ms = a2dp_packet_due_ms(context);
     uint32_t now_ms = btstack_run_loop_get_time_ms();
     uint32_t delay_ms = (next_target_ms > now_ms) ? (next_target_ms - now_ms) : 1;
 
@@ -347,7 +367,7 @@ static void a2dp_source_packet_handler(uint8_t packet_type, uint16_t channel, ui
                                         sbc_configuration.channel_mode);
         {
             // The encoder reports its frame length only after packing a frame, and the packet size
-            // is worked out from it before the first packet: encode one silent frame now.
+            // and pacing are worked out from it before the first packet: encode one silent frame now.
             static const int16_t silence[256 * NUM_CHANNELS];
             sbc_encoder_instance->encode_signed_16(&sbc_encoder_state, silence, media_tracker.packet_buffers[0]);
         }
