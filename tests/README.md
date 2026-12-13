@@ -115,3 +115,27 @@ the kernel's probe has already crashed Core 0 by then (`usb_set_interface failed
 kernel log) and PortAudio can't open the card; the Apple II side still works. Put back on
 2026-12-11 (BOOTSEL and an Apple II power cycle), the same run passes again.
 
+
+## 5. This repository's additions: the data port, warnings, Python versions
+
+These are a2picoMb-dataport's, not upstream a2picoMb's.
+
+- **`tests/host/test_dataport.c`** (run by `make -C tests/host`, after the mb_core tests): the data
+  port compiled for the host, with stand-ins for the a2pico library and Pico SDK headers
+  (`tests/host/dp_stubs/`). It drives Core 1's register handlers (`dataport/dataport.h`) as the
+  Apple II would and Core 0's `dp_task()` as the main loop would, taking turns in one thread:
+  CRC-32 (whole and in 4 KB pieces), header checks, the version 1 decoder (every frame exact,
+  looping; damaged, short and malformed clips refused without writing past the page), the `A2D3`
+  ID, uploads (checked OK, damaged, too big), the `$C0nE` stream and its rewind, the `$C800`
+  window serving every frame, underruns, and a new upload begun at the moments Core 0 publishes
+  its verdict on the last one (`DP_TEST_HOOK`), which must not be lost.
+- **Sanitizers:** CI also runs both host suites under AddressSanitizer and
+  UndefinedBehaviorSanitizer:
+  `make -C tests/host clean && make -C tests/host CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=all"`.
+- **Compiler warnings:** CI builds every firmware variant with `CFLAGS="-Wall -Wextra
+  -Wno-unused-parameter"` (CFLAGS, not `-DCMAKE_C_FLAGS`, which would replace the SDK's own flags)
+  and `tests/check_warnings.py BUILD.log` fails on any warning in this project's code that isn't
+  in `tests/warnings-baseline.txt` (a2picoMb's existing ones).
+- **Python:** the tools in `tests/timing` and `tests/hardware` need Python 3.12 or newer (numpy
+  2.5 in `tests/hardware/requirements.txt` requires it; CI uses 3.12). `tests/check_warnings.py`
+  needs only the standard library.

@@ -1,8 +1,13 @@
-# Weekly PRs when a pinned GitHub Action has a newer version (the commit hash changes; CI runs on
-# the PR). The a2pico library and Pico SDK pins (CMakeLists.txt, ci.yml) are watched by hand.
+# Weekly PRs when a pinned GitHub Action or a test tool's Python package has a newer version (CI
+# runs on each PR). The a2pico library and Pico SDK pins (CMakeLists.txt, the workflows) and the
+# Ubuntu toolchain packages are watched by hand (CONTRIBUTING.md).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directories: [/tests/hardware, /tests/timing]
     schedule:
       interval: weekly

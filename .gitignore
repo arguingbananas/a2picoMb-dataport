@@ -2,7 +2,15 @@ build/
 build-*/
 build-*.log
 tests/host/test_mb_core
+tests/host/test_dataport
 tests/hardware/*.bin
 tests/hardware/*.o
 __pycache__/
 test/
+# local notes and editor files
+CLAUDE.local.md
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

@@ -1,0 +1,10 @@
+# Compiler warnings (-Wall -Wextra) in a2picoMb's own code, left as upstream has them so its
+# releases keep merging cleanly. tests/check_warnings.py fails CI on any warning not listed here.
+# Each is harmless: the ID suffix is always 4 characters (the buffer it is copied from is larger),
+# and the rest are unused statistics variables.
+infra/usb/usb_descriptors.c: '%s' directive output may be truncated writing up to 16 bytes into a region of size 12 [-Wformat-truncation=]
+infra/usb/usb_descriptors.c: 'snprintf' output may be truncated before the last format character [-Wformat-truncation=]
+mb_core/src/ay_audio.c: 'stat_current_silent_run' defined but not used [-Wunused-variable]
+infra/bt/bt_a2dp_source.c: 'last_pcm_time_us' defined but not used [-Wunused-variable]
+infra/bt/bt_a2dp_source.c: 'last_sbc_time_us' defined but not used [-Wunused-variable]
+infra/bt/bt_a2dp_source.c: 'last_total_handler_us' defined but not used [-Wunused-variable]

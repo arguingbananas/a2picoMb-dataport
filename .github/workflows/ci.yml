@@ -1,5 +1,6 @@
-# CI: host unit tests for mb_core, firmware builds for both audio backends and the data port build,
-# and the Core 1 read-latency check on each built ELF. See tests/README.md.
+# CI: host unit tests for mb_core and the data port (also under ASan and UBSan), firmware builds for
+# both audio backends and the data port build with no new compiler warnings, the Core 1 read-latency
+# check on each built ELF, and actionlint on the workflows. See tests/README.md.
 # Actions and the Pico SDK are pinned to commits (a tag can be moved); Dependabot updates the actions.
 name: CI
 
@@ -17,7 +18,27 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
       - run: make -C tests/host
+      - name: Host tests under AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          make -C tests/host clean
+          make -C tests/host CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=all"
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint 1.7.12 (checksum from its release)
+        run: |
+          curl -fsSL -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          ./actionlint -color
 
   firmware:
     name: firmware (${{ matrix.name }})
@@ -31,6 +52,8 @@ jobs:
           - { name: USB_DEVICE-DATAPORT, backend: USB_DEVICE, dataport: "ON" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
       - name: Pico SDK 2.2.0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -38,6 +61,7 @@ jobs:
           ref: a1438dff1d38bd9c65dbd693f0e5db4b9ae91779   # 2.2.0
           path: pico-sdk
           submodules: true
+          persist-credentials: false
       - name: Toolchain
         run: |
           sudo apt-get update
@@ -45,9 +69,13 @@ jobs:
       - name: Build
         env:
           PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
+          CFLAGS: -Wall -Wextra -Wno-unused-parameter   # added to the SDK's flags (CMAKE_C_FLAGS would replace them)
         run: |
           cmake -B build -DA2PICOMB_AUDIO_BACKEND=${{ matrix.backend }} -DA2PICOMB_DATAPORT=${{ matrix.dataport }} -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j "$(nproc)"
+          cmake --build build -j "$(nproc)" 2>&1 | tee build.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: No new compiler warnings
+        run: python3 tests/check_warnings.py build.log
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: "3.12"

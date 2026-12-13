@@ -1,0 +1,33 @@
+name: Bug report
+description: Something in the combined Mockingboard + data port firmware doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Security problems go privately through the Security tab (see SECURITY.md), not here.
+  - type: input
+    id: version
+    attributes:
+      label: Firmware
+      description: The release (e.g. 2026-12-11-dp1) or commit, and the .uf2 file name
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Card and Apple II
+      description: e.g. A2Pico2Lite W in slot 5 of an Apple II+; other cards and their slots
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or recordings
+      description: Optional. The card's USB serial output, tool output, a screen photo
