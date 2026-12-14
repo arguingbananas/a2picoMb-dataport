@@ -84,7 +84,7 @@ typedef struct {
     uint8_t in_a;
     uint8_t in_b;
 
-    bool     t1_underflowed; // one-shot mode: IFR6 already set since the last T1C-H / T1L-H write
+    bool     t1_underflowed; // one-shot mode: IFR6 already set since the last T1C-H write
     uint8_t  t1_flag;        // the flag T1's next time-out sets: 0x40 (IFR6) or 0 (via6522_t1_arm())
     uint8_t  t2_armed;       // the flag T2's time-out sets: 0x20 (IFR5) in one-shot mode until it
                              // has timed out, else 0
@@ -103,7 +103,7 @@ void via6522_reset(via6522_t *via, uint32_t now);
 void via6522_write(via6522_t *via, uint8_t reg, uint8_t data, uint32_t now);
 
 // Work out the flag T1's next time-out sets: IFR6 in free-run mode, and in one-shot mode until it
-// has timed out once since the last T1C-H or T1L-H write. Called when one of those changes.
+// has timed out once since the last T1C-H write. Called when one of those changes.
 static __always_inline void via6522_t1_arm(via6522_t *via) {
     via->t1_flag = ((via->acr & 0x40) || !via->t1_underflowed) ? 0x40 : 0;
 }

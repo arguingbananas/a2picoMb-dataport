@@ -96,11 +96,10 @@ void MB_TIME_CRITICAL(via6522_write)(via6522_t *via, uint8_t reg, uint8_t data, 
         break;
 
     case REG_T1LH: // $07
-        // 6522 spec: writes to T1L-H update high-order latch, clear IFR bit 6, and reset one-shot state
+        // 6522 spec: writes to T1L-H update the high-order latch and clear IFR bit 6. They don't
+        // re-arm a one-shot T1 that has fired: only a T1C-H write (loading the counter) does.
         via->t1_latch = (via->t1_latch & 0x00FF) | ((uint16_t)data << 8);
-        via->t1_underflowed = false;
         via->ifr &= ~0x40;
-        via6522_t1_arm(via);
         break;
 
     case REG_T2CL: // $08

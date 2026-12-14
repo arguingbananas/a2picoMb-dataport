@@ -104,7 +104,8 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
   without audio streaming); with the timer code of release 2026-12-11-dp2, 33 of 322 differ (T1
   reloads a cycle early, IFR is set a cycle late). An eighth test starts T1 with `INC T1C-H`, whose
   two writes come in back-to-back cycles, so the card must time the second by its own cycle (368
-  samples in all): 20 runs exact on the USB data port and Bluetooth builds.
+  samples in all): 20 runs exact on the USB data port and Bluetooth builds. One more sample checks
+  that a T1L-H write doesn't re-arm a one-shot T1 that has fired (IFR6 stays clear).
 - **`phi0test.s` + `phi0_check.py`**: is the hardware PHI0 cycle counter exact? Needs a build with
   `-DA2PICOMB_PHI0_TESTREGS=ON` (the Apple II reads the count at `$Cn90-$Cn93`). The 6502 reads it
   around loops of known length; the differences must match the 6502's own cycle count exactly.
