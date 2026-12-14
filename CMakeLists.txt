@@ -38,6 +38,8 @@ set_property(CACHE A2PICOMB_AUDIO_BACKEND PROPERTY STRINGS BTSTACK USB_DEVICE AL
 # Apple II and read back through the $C800 window. Needs ~390 KB of RAM: USB_DEVICE only for now.
 option(A2PICOMB_DATAPORT "Add the data port to the USB_DEVICE firmware (a2picoMb-USB-DEV-DP_<VERSION>.uf2)" OFF)
 
+# Test registers: the Apple II reads the PHI0 cycle counter at $Cn90-$Cn93 (tests/hardware/phi0test.s).
+option(A2PICOMB_PHI0_TESTREGS "Let the Apple II read the PHI0 cycle counter at $Cn90-$Cn93 (for tests)" OFF)
 option(USB_DEV_SELFTEST "Build standalone USB Audio Device self-test firmware (a2picoMb-USB-DEV-TEST_<VERSION>.uf2)" ON)
 
 if (NOT A2PICOMB_AUDIO_BACKEND MATCHES "^(BTSTACK|USB_DEVICE|ALL)$")
@@ -74,6 +76,14 @@ function(a2picomb_configure_target tgt backend enable_mock)
             pico_stdlib
             m
             )
+
+    # The PHI0 cycle counter the VIA timers count (mb_cycles() in via6522.h).
+    target_include_directories(${tgt} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/infra/phi0)
+    target_sources(${tgt} PRIVATE infra/phi0/phi0_counter.c)
+    target_link_libraries(${tgt} PRIVATE hardware_pio hardware_dma)
+    if (A2PICOMB_PHI0_TESTREGS)
+        target_compile_definitions(${tgt} PRIVATE A2PICOMB_PHI0_TESTREGS=1)
+    endif ()
 
     target_compile_definitions(${tgt} PRIVATE
             PICO_STDIO_USB_STDOUT_TIMEOUT_US=1000

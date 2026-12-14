@@ -15,11 +15,7 @@ mb_diag_t mb_diag = {0};
 // mb_vias[1]: VIA #1 ($Cn80-$Cn8F)
 via6522_t mb_vias[MB_NUM_VIAS];
 
-_Static_assert(sizeof(via6522_t) == 24, "via6522_t size must be 24 bytes");
-_Static_assert(offsetof(via6522_t, t1_counter) == 14, "t1_counter offset must be 14");
-_Static_assert(offsetof(via6522_t, timer_running) == 17, "timer_running offset must be 17");
-_Static_assert(offsetof(via6522_t, t2_counter) == 20, "t2_counter offset must be 20");
-_Static_assert(offsetof(via6522_t, t2_armed) == 23, "t2_armed offset must be 23");
+_Static_assert(sizeof(via6522_t) == 32, "via6522_t: 32 bytes, so the bus code indexes it with a shift");
 
 // Audio Event Queues (Core 1 -> Core 0): VIA #0 (Left) and VIA #1 (Right)
 audio_queue_t mb_audio_queues[MB_NUM_QUEUES];
@@ -27,7 +23,6 @@ audio_queue_t mb_audio_queues[MB_NUM_QUEUES];
 // SSI-263A speech chip bus interface state ($Cn40-$Cn7F)
 ssi263_t mb_ssi263;
 uint32_t mb_ssi263_ca1_seen;
-uint32_t mb_tick_pending_uf;
 bool mb_tick_pending_irq;
 static mb_time_us_fn_t mb_time_us;
 
@@ -107,10 +102,10 @@ static __always_inline void handle_ay_orb_write(via6522_t *target_via, uint8_t d
 }
 
 void mb_core_init(void) {
-    mb_tick_pending_uf = 0;
     mb_tick_pending_irq = false;
+    uint32_t now = mb_cycles();
     for (int i = 0; i < MB_NUM_VIAS; i++) {
-        via6522_init(&mb_vias[i]);
+        via6522_init(&mb_vias[i], now);
         ay_selected_reg[i] = 0;
         for (int r = 0; r < 16; r++) {
             ay_regs[i][r] = 0;
@@ -124,11 +119,11 @@ void mb_core_init(void) {
 }
 
 void MB_TIME_CRITICAL(mb_core_reset)(void) {
-    mb_tick_pending_uf = 0;
     mb_tick_pending_irq = false;
     mb_diag.irq_line_asserted = false;
+    uint32_t now = mb_cycles();
     for (int i = 0; i < MB_NUM_VIAS; i++) {
-        via6522_reset(&mb_vias[i]);
+        via6522_reset(&mb_vias[i], now);
         ay_selected_reg[i] = 0;
         for (int r = 0; r < 16; r++) {
             ay_regs[i][r] = 0;
@@ -138,7 +133,7 @@ void MB_TIME_CRITICAL(mb_core_reset)(void) {
     ssi263_reset(&mb_ssi263);
 }
 
-void MB_TIME_CRITICAL(mb_core_bus_write)(uint8_t offset, uint8_t data) {
+void MB_TIME_CRITICAL(mb_core_bus_write)(uint8_t offset, uint8_t data, uint32_t now) {
     int via_idx = (offset >> 7) & 1;
     via6522_t *target_via = &mb_vias[via_idx];
     uint8_t reg = offset & 0x0F;
@@ -151,36 +146,10 @@ void MB_TIME_CRITICAL(mb_core_bus_write)(uint8_t offset, uint8_t data) {
         mb_diag.t1_clear_write_ifr[via_idx]++;
     }
 
-    via6522_write(target_via, reg, data);
+    via6522_write(target_via, reg, data, now);
 
     if (reg == REG_ORB) {
         handle_ay_orb_write(target_via, data);
-    }
-}
-
-void MB_TIME_CRITICAL(mb_core_handle_t1_underflow)(int via_idx, bool *irq_updated) {
-    via6522_t *via = &mb_vias[via_idx];
-    mb_diag.t1_underflow_count[via_idx]++;
-
-    if (via->acr & 0x40) {
-        via->ifr |= 0x40;
-        *irq_updated = true;
-    } else {
-        if (!via->t1_underflowed) {
-            via->ifr |= 0x40;
-            via->t1_underflowed = true;
-            *irq_updated = true;
-        }
-    }
-    via->t1_counter = via->t1_latch;
-}
-
-void MB_TIME_CRITICAL(mb_core_handle_t2_underflow)(int via_idx, bool *irq_updated) {
-    via6522_t *via = &mb_vias[via_idx];
-    if (via->t2_armed) {
-        via->ifr |= 0x20;
-        via->t2_armed = 0;
-        *irq_updated = true;
     }
 }
 

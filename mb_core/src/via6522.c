@@ -6,7 +6,9 @@
 
 #include "via6522.h"
 
-void via6522_init(via6522_t *via) {
+uint32_t via6522_read_now;
+
+static void MB_TIME_CRITICAL(via6522_power_up)(via6522_t *via, uint32_t now) {
     via->ora = 0;
     via->orb = 0;
     via->ddra = 0;
@@ -19,42 +21,39 @@ void via6522_init(via6522_t *via) {
     via->in_a = 0xFF;
     via->in_b = 0xFF;
 
+    // Both counters read $FFFF now and count down from there; nothing armed.
     via->t1_latch = 0xFFFF;
-    via->t1_counter = 0xFFFF;
     via->t1_underflowed = true;
-    via->timer_running = TIMER_T1_RUNNING;
+    via->t1_run = 0xFFFF;
+    via->t1_due = now + 0x10000;
 
     via->t2_latch = 0xFFFF;
-    via->t2_counter = 0xFFFF;
-    via->t2_underflowed = true;
+    via->t2_due = now + 0x10000;
     via->t2_armed = 0;
+    via6522_t1_arm(via);
 }
 
-void MB_TIME_CRITICAL(via6522_reset)(via6522_t *via) {
-    via->ora = 0;
-    via->orb = 0;
-    via->ddra = 0;
-    via->ddrb = 0;
-    via->acr = 0;
-    via->pcr = 0;
-    via->ifr = 0;
-    via->ier = 0;
-    via->sr = 0;
-    via->in_a = 0xFF;
-    via->in_b = 0xFF;
-
-    via->t1_latch = 0xFFFF;
-    via->t1_counter = 0xFFFF;
-    via->t1_underflowed = true;
-    via->timer_running = TIMER_T1_RUNNING;
-
-    via->t2_latch = 0xFFFF;
-    via->t2_counter = 0xFFFF;
-    via->t2_underflowed = true;
-    via->t2_armed = 0;
+void via6522_init(via6522_t *via, uint32_t now) {
+    via6522_power_up(via, now);
 }
 
-void MB_TIME_CRITICAL(via6522_write)(via6522_t *via, uint8_t reg, uint8_t data) {
+void MB_TIME_CRITICAL(via6522_reset)(via6522_t *via, uint32_t now) {
+    via6522_power_up(via, now);
+}
+
+bool MB_TIME_CRITICAL(via6522_catch_up)(via6522_t *via, uint32_t now) {
+    bool flag = false;
+    while (via6522_reached(now, via->t1_due)) {
+        flag |= via6522_t1_timeout(via);
+    }
+    if (via6522_t2_due(via, now)) {
+        via6522_t2_timeout(via);
+        flag = true;
+    }
+    return flag;
+}
+
+void MB_TIME_CRITICAL(via6522_write)(via6522_t *via, uint8_t reg, uint8_t data, uint32_t now) {
     switch (reg & 0x0F) {
     case REG_ORB: // $00
         via->orb = data;
@@ -80,19 +79,15 @@ void MB_TIME_CRITICAL(via6522_write)(via6522_t *via, uint8_t reg, uint8_t data) 
         break;
 
     case REG_T1CH: // $05
-        // 6522 spec: writes to T1C-H write high-order latch, transfer entire latch
-        // into counter, clear IFR bit 6, and start Timer 1 counting.
-        // Method A: In real 6522 hardware, the first decrement occurs on cycle 2 following the write.
-        // Pre-initializing t1_counter to (latch + 1) ensures that after 15 Phi0 ticks,
-        // exactly 14 decrements have taken effect, yielding N - 14 ($F1 for N=$FF).
+        // 6522 spec: writes to T1C-H write high-order latch, transfer entire latch into counter,
+        // clear IFR bit 6, and start Timer 1 counting: it reads N in the next cycle and times out
+        // N + 2 cycles after this one (see via6522.h).
         via->t1_latch = (via->t1_latch & 0x00FF) | ((uint16_t)data << 8);
-        // latch + 1 doesn't fit the 16-bit counter for a latch of $FFFF: it would wrap to 0, and the timer
-        // would time out on the next tick instead of after the full range. Start that one at $FFFF: it
-        // then times out one cycle early (65536 ticks, against the 6522's 65537).
-        via->t1_counter = (via->t1_latch == 0xFFFF) ? 0xFFFF : (uint16_t)(via->t1_latch + 1);
-        via->timer_running |= TIMER_T1_RUNNING;
+        via->t1_run = via->t1_latch;
+        via->t1_due = now + (uint32_t)via->t1_latch + 2;
         via->t1_underflowed = false;
         via->ifr &= ~0x40;
+        via6522_t1_arm(via);
         break;
 
     case REG_T1LL: // $06
@@ -105,6 +100,7 @@ void MB_TIME_CRITICAL(via6522_write)(via6522_t *via, uint8_t reg, uint8_t data) 
         via->t1_latch = (via->t1_latch & 0x00FF) | ((uint16_t)data << 8);
         via->t1_underflowed = false;
         via->ifr &= ~0x40;
+        via6522_t1_arm(via);
         break;
 
     case REG_T2CL: // $08
@@ -112,19 +108,11 @@ void MB_TIME_CRITICAL(via6522_write)(via6522_t *via, uint8_t reg, uint8_t data) 
         break;
 
     case REG_T2CH: // $09
-        // 6522 spec: writes to T2C-H write high-order latch, transfer entire latch
-        // into counter, clear IFR bit 5, and start Timer 2 counting.
-        // Method A: In real 6522 hardware, the first decrement occurs on cycle 2 following the write.
-        // Pre-initializing t2_counter to (latch + 1) ensures that after 15 Phi0 ticks,
-        // exactly 14 decrements have taken effect, yielding N - 14 ($F1 for N=$FF).
+        // 6522 spec: writes to T2C-H write high-order latch, transfer entire latch into counter,
+        // clear IFR bit 5, and start Timer 2 counting (timing as T1's first run, see via6522.h).
         via->t2_latch = (via->t2_latch & 0x00FF) | ((uint16_t)data << 8);
-        // latch + 1 doesn't fit the 16-bit counter for a latch of $FFFF: it would wrap to 0, and the timer
-        // would time out on the next tick instead of after the full range. Start that one at $FFFF: it
-        // then times out one cycle early (65536 ticks, against the 6522's 65537).
-        via->t2_counter = (via->t2_latch == 0xFFFF) ? 0xFFFF : (uint16_t)(via->t2_latch + 1);
-        via->timer_running |= TIMER_T2_RUNNING;
-        via->t2_armed = (via->acr & 0x20) ? 0 : 1;
-        via->t2_underflowed = false;
+        via->t2_due = now + (uint32_t)via->t2_latch + 2;
+        via->t2_armed = (via->acr & 0x20) ? 0 : 0x20;
         via->ifr &= ~0x20;
         break;
 
@@ -138,6 +126,7 @@ void MB_TIME_CRITICAL(via6522_write)(via6522_t *via, uint8_t reg, uint8_t data) 
         if (data & 0x20) {
             via->t2_armed = 0;
         }
+        via6522_t1_arm(via);
         break;
 
     case REG_PCR: // $0C
@@ -166,41 +155,4 @@ void MB_TIME_CRITICAL(via6522_write)(via6522_t *via, uint8_t reg, uint8_t data) 
     default:
         break;
     }
-}
-
-bool MB_TIME_CRITICAL(via6522_sync_tick)(via6522_t *via) {
-    bool irq = false;
-
-    if (via->timer_running & TIMER_T1_RUNNING) {
-        if (via->t1_counter == 0) {
-            if (via->acr & 0x40) {
-                via->ifr |= 0x40;
-                irq = true;
-            } else {
-                if (!via->t1_underflowed) {
-                    via->ifr |= 0x40;
-                    via->t1_underflowed = true;
-                    irq = true;
-                }
-            }
-            via->t1_counter = via->t1_latch;
-        } else {
-            via->t1_counter--;
-        }
-    }
-
-    if (!(via->acr & 0x20)) {
-        if (via->t2_counter == 0) {
-            if (via->t2_armed) {
-                via->ifr |= 0x20;
-                via->t2_armed = 0;
-                irq = true;
-            }
-            via->t2_counter--;
-        } else {
-            via->t2_counter--;
-        }
-    }
-
-    return irq;
 }

@@ -3,24 +3,30 @@
 
 The Apple II gives a card about 350 ns (70 cycles at 200 MHz, the budget in AGENTS.md) from the
 select edge to put read data on the bus. On Core 1, board() polls the PIO address FIFO and, while
-it waits, runs the VIA tick on every phi0 sync IRQ. A read that arrives just after a tick has
-started waits for that tick. This test loads the firmware ELF into Unicorn, emulates the PIO0
-registers board() uses (FSTAT, RXF, TXF, IRQ) and the SIO, runs board() to its idle loop, then for
-each timer state raises a sync IRQ and drops a read of $Cn02 into the address FIFO d cycles later,
-for every d, and measures the cycles until the data is pushed to the read state machine's TX FIFO.
+it waits, does the work that has fallen due one step at a time: a timer time-out (the timers are
+worked out from the PHI0 cycle count, phi0_mirror, so there is no work on the cycles in between),
+the IRQ line. A read that arrives just after a step has started waits for that step. This test
+loads the firmware ELF into Unicorn, emulates the PIO0 registers board() uses (FSTAT, RXF, TXF,
+IRQ) and the SIO, runs board() to its idle loop, then for each timer state (timers due now or not)
+drops a read of $Cn02 into the address FIFO d cycles later, for every d, and measures the cycles
+until the data is pushed to the read state machine's TX FIFO. It then does the same for the timer
+registers ($Cn04, $Cn05, $Cn08, $Cn0D), whose reads work out the count and catch up a time-out
+that falls in their own cycle.
 In a data port build (A2PICOMB_DATAPORT) it then does the same for the data port's reads: the $C0nE
 byte stream, the $C800 window, the $Cn10 ID and the $C0n2/$C0nA status registers.
 
 Cycles are estimated from the instructions executed, with a simple Cortex-M33 model (see COST):
 the same model for every build, so builds compare fairly; absolute numbers are estimates.
 
-  python3 tests/timing/read_latency.py build/a2picoMb-USB-DEV_x.elf [--max-extra 8] [--budget 70] [--trace]
+  python3 tests/timing/read_latency.py build/a2picoMb-USB-DEV_x.elf [--limit 96] [--budget 70] [--trace]
 
-Pass/fail: a timer event (underflow, IRQ change) must not add more than --max-extra cycles to the
-worst case of an ordinary tick; in a data port build, the same for each data port read (how each
-compares with the slowest Mockingboard read is reported too). That holds whatever the cost model's absolute calibration. The
-absolute --budget (AGENTS.md: 70 cycles at 200 MHz) is reported against the estimate; add
---strict to fail on it too. Exit status 1 on failure. Needs: unicorn, capstone, pyelftools (and a host C
+Pass/fail: every read's worst case, with or without timer events, must be within --limit cycles
+(default 96: the slowest read of release 2026-12-11-dp2 by this same model, its IFR read, which
+runs fine on the Apple II; that release ticked the timers on every cycle). Comparing with a
+release measured by the same model holds whatever the model's absolute calibration. What a timer
+event adds over no timer due is reported, and how each data port read compares with the slowest
+Mockingboard read. The absolute --budget (AGENTS.md: 70 cycles at 200 MHz) is reported against the
+estimate; add --strict to fail on it too. Exit status 1 on failure. Needs: unicorn, capstone, pyelftools (and a host C
 compiler, to read the VIA struct offsets from mb_core/include).
 
 SPDX-License-Identifier: MIT
@@ -49,8 +55,8 @@ COST = {"load": 2, "store": 1, "periph_load": 2, "periph_store": 1, "branch_take
 def via_offsets():
     src = ("#include <stdio.h>\n#include <stddef.h>\n#include \"mb_core.h\"\n"
            "#define F(f) printf(\"%s %zu\\n\", #f, offsetof(via6522_t, f));\n"
-           "int main(void){printf(\"size %zu\\n\", sizeof(via6522_t));F(acr)F(ifr)F(ier)F(t1_counter)"
-           "F(timer_running)F(t1_underflowed)F(t2_counter)F(t2_armed)return 0;}\n")
+           "int main(void){printf(\"size %zu\\n\", sizeof(via6522_t));F(acr)F(ifr)F(ier)F(t1_due)"
+           "F(t1_run)F(t1_flag)F(t1_underflowed)F(t2_due)F(t2_armed)return 0;}\n")
     with tempfile.TemporaryDirectory() as d:
         c, exe = os.path.join(d, "o.c"), os.path.join(d, "o")
         open(c, "w").write(src)
@@ -242,23 +248,27 @@ class Board:
         self.arrive_at = self.arrived = self.pushed = None
 
 
+NOW = 100000                           # the PHI0 cycle count during the test (phi0_mirror = -NOW)
+
+
 def set_state(b, off, state):
     vias = b.sym["mb_vias"][0]
     def put(via, field, val, width=1):
-        b.uc.mem_write(vias + via * off["size"] + off[field], val.to_bytes(width, "little"))
-    def get(via, field):
-        return b.uc.mem_read(vias + via * off["size"] + off[field], 1)[0]
-    for via in (0, 1):                                         # nothing due: counters high
-        put(via, "t1_counter", 0x8000, 2)
-        put(via, "t2_counter", 0x8000, 2)
-    for via, timer in state["underflow"]:                      # due on the next tick
+        b.uc.mem_write(vias + via * off["size"] + off[field], (val & ((1 << 8 * width) - 1)).to_bytes(width, "little"))
+    b.uc.mem_write(b.sym["phi0_mirror"][0], ((-NOW) & 0xFFFFFFFF).to_bytes(4, "little"))
+    for via in (0, 1):                                         # nothing due: time-outs far off
+        put(via, "t1_due", NOW + 0x8000, 4)
+        put(via, "t1_run", 0xFFFF, 2)
+        put(via, "t2_due", NOW + 0x8000, 4)
+        put(via, "t2_armed", 0)
+    for via, timer in state["underflow"]:                      # due in this very cycle
         if timer == 1:
-            put(via, "t1_counter", 0, 2)
-            put(via, "timer_running", get(via, "timer_running") | 1)
+            put(via, "t1_due", NOW, 4)
             put(via, "t1_underflowed", 0)
+            put(via, "t1_flag", 0x40)
         else:
-            put(via, "t2_counter", 0, 2)
-            put(via, "t2_armed", 1 if state.get("armed") else 0)
+            put(via, "t2_due", NOW, 4)
+            put(via, "t2_armed", 0x20)
     for via in (0, 1):
         put(via, "acr", state.get("acr", 0))
         put(via, "ier", state.get("ier", 0))
@@ -275,12 +285,20 @@ DP_READS = [
 
 STATES = [
     {"name": "no timer due", "underflow": []},
-    {"name": "T2 rolls over (VIA 0)", "underflow": [(0, 2)]},
-    {"name": "T2 one-shot fires (VIA 0)", "underflow": [(0, 2)], "armed": True},
+    {"name": "T2 one-shot fires (VIA 0)", "underflow": [(0, 2)]},
     {"name": "T1 one-shot fires (VIA 0)", "underflow": [(0, 1)]},
     {"name": "T1 free-run, IRQ enabled", "underflow": [(0, 1)], "acr": 0x40, "ier": 0x40},
     {"name": "all four timers due, IRQ on", "underflow": [(0, 1), (1, 1), (0, 2), (1, 2)],
-     "armed": True, "acr": 0x40, "ier": 0x60},
+     "acr": 0x40, "ier": 0x60},
+]
+
+# Timer register reads (slot 5, left VIA): they work out the count, and catch up a time-out due
+# in their own cycle that Core 1's idle loop hasn't reached yet.
+TIMER_READS = [
+    ("$Cn04 T1C-L", 0x504 | RW_BIT),
+    ("$Cn05 T1C-H", 0x505 | RW_BIT),
+    ("$Cn08 T2C-L", 0x508 | RW_BIT),
+    ("$Cn0D IFR", 0x50D | RW_BIT),
 ]
 
 
@@ -288,9 +306,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("elf")
     ap.add_argument("--budget", type=int, default=70, help="cycles allowed (AGENTS.md: 70 at 200 MHz); reported, fails only with --strict")
-    ap.add_argument("--max-extra", type=int, default=8, help="most a timer event may add to the ordinary-tick worst case")
+    ap.add_argument("--limit", type=int, default=96, help="slowest read allowed (default: release 2026-12-11-dp2's slowest, by this model)")
     ap.add_argument("--strict", action="store_true", help="also fail when an estimate is over --budget")
-    ap.add_argument("--max-delay", type=int, default=160, help="latest arrival after the sync IRQ to try")
+    ap.add_argument("--max-delay", type=int, default=160, help="latest arrival after a timer falls due to try")
     ap.add_argument("--trace", action="store_true", help="print the instructions of each worst case")
     a = ap.parse_args()
     off = via_offsets()
@@ -304,7 +322,7 @@ def main():
     b.arrive_at = 0
     b.run(b.uc.reg_read(UC_ARM_REG_PC), 5000)
     base = b.pushed - b.arrived
-    print("  %-30s %4d cycles" % ("read, no tick running", base))
+    print("  %-30s %4d cycles" % ("read, nothing due", base))
     over = extra_fail = False
     ordinary = None
     max_extra_seen = 0
@@ -313,7 +331,6 @@ def main():
         for d in range(0, a.max_delay + 1):
             b.restore()
             set_state(b, off, st)
-            b.irq0 = True
             b.arrive_at = d
             b.trace = [] if a.trace else None
             b.run(b.uc.reg_read(UC_ARM_REG_PC), 20000)
@@ -326,51 +343,63 @@ def main():
             ordinary = worst
         extra = worst - ordinary
         max_extra_seen = max(max_extra_seen, extra)
-        bad = extra > a.max_extra
+        bad = worst > a.limit
         extra_fail |= bad
         over |= worst > a.budget
-        print("  %-30s %4d cycles worst (read arriving %3d after the sync IRQ), %+4d vs an ordinary tick  %s%s" % (
+        print("  %-30s %4d cycles worst (read arriving %3d after it fell due), %+4d vs no timer due  %s%s" % (
             st["name"], worst, worst_d, extra, "FAIL" if bad else "ok", "  (over %d estimate)" % a.budget if worst > a.budget else ""))
         if a.trace and worst_trace:
             print("      (cycle, address, instruction; the read arrives at cycle %d)" % worst_arr)
             for cyc, pc, text in worst_trace:
                 print("      %6d  %08X  %s%s" % (cyc, pc, text, "   <- read arrives" if cyc - 2 < worst_arr <= cyc else ""))
+    def worst_read(word, st, pokes={}):
+        worst = -1
+        for d in range(0, a.max_delay + 1):
+            b.restore()
+            set_state(b, off, st)
+            for sym, val in pokes.items():
+                b.uc.mem_write(b.sym[sym][0], bytes([val]))
+            b.read_word = word
+            b.arrive_at = d
+            b.run(b.uc.reg_read(UC_ARM_REG_PC), 20000)
+            if b.pushed is None or b.arrived is None:
+                raise SystemExit("$%X, d=%d: the read was never answered" % (word & 0xFFF, d))
+            worst = max(worst, b.pushed - b.arrived)
+        b.read_word = READ_WORD
+        return worst
+    timer_fail = False
+    print("  timer register reads: worst with no timer due, then with any timer due (the same --limit):")
+    for name, word in TIMER_READS:
+        per_state = [worst_read(word, st) for st in STATES]
+        plain, worst = per_state[0], max(per_state)
+        bad = worst > a.limit
+        timer_fail |= bad
+        print("  %-30s %4d cycles with no timer due, %4d worst (%+d)  %s%s" % (
+            name, plain, worst, worst - plain, "FAIL" if bad else "ok",
+            "  (over %d estimate)" % a.budget if worst > a.budget else ""))
+        over |= worst > a.budget
+    if timer_fail:
+        print("result: FAIL: a timer register read takes more than %d cycles" % a.limit)
     dp_fail = False
     if "dp_active" in b.sym:
         via_worst = ordinary + max(0, max_extra_seen)
-        print("  data port reads: worst on an ordinary tick, then with any timer event (the same --max-extra rule),")
+        print("  data port reads: worst with no timer due, then with any timer due (the same --limit),")
         print("  and against the slowest Mockingboard read above (%d, reported only):" % via_worst)
         for name, word, pokes in DP_READS:
-            per_state = []
-            for st in STATES:
-                worst = -1
-                for d in range(0, a.max_delay + 1):
-                    b.restore()
-                    set_state(b, off, st)
-                    for sym, val in pokes.items():
-                        b.uc.mem_write(b.sym[sym][0], bytes([val]))
-                    b.read_word = word
-                    b.irq0 = True
-                    b.arrive_at = d
-                    b.run(b.uc.reg_read(UC_ARM_REG_PC), 20000)
-                    if b.pushed is None or b.arrived is None:
-                        raise SystemExit("%s, d=%d: the read was never answered" % (name, d))
-                    worst = max(worst, b.pushed - b.arrived)
-                per_state.append(worst)
-            b.read_word = READ_WORD
+            per_state = [worst_read(word, st, pokes) for st in STATES]
             plain, worst = per_state[0], max(per_state)
-            bad = worst - plain > a.max_extra
+            bad = worst > a.limit
             dp_fail |= bad
-            print("  %-30s %4d cycles on an ordinary tick, %4d worst (%+d), %+d vs the Mockingboard read  %s" % (
+            print("  %-30s %4d cycles with no timer due, %4d worst (%+d), %+d vs the Mockingboard read  %s" % (
                 name, plain, worst, worst - plain, worst - via_worst, "FAIL" if bad else "ok"))
         if dp_fail:
-            print("result: FAIL: a timer event delays a data port read by more than %d cycles" % a.max_extra)
-    fail = extra_fail or dp_fail or (a.strict and over)
+            print("result: FAIL: a data port read takes more than %d cycles" % a.limit)
+    fail = extra_fail or timer_fail or dp_fail or (a.strict and over)
     if extra_fail:
-        print("result: FAIL: a timer event delays a read by more than %d cycles beyond an ordinary tick" % a.max_extra)
+        print("result: FAIL: a Mockingboard read takes more than %d cycles" % a.limit)
     elif over:
-        print("result: ok (timer events add at most %d cycles); estimates above %d cycles: %s" % (
-            a.max_extra, a.budget, "FAIL (--strict)" if a.strict else "reported only, see --strict"))
+        print("result: ok (every read within %d cycles); estimates above %d cycles: %s" % (
+            a.limit, a.budget, "FAIL (--strict)" if a.strict else "reported only, see --strict"))
     else:
         print("result: ok, every case within %d cycles" % a.budget)
     sys.exit(1 if fail else 0)

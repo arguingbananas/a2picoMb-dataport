@@ -10,6 +10,7 @@
 
 void ay_audio_init(void) {}
 uint32_t mb_host_time_us;
+uint32_t mb_host_cycles;             /* the PHI0 cycle count (mb_cycles()) */
 
 stub_applied_t stub_applied[STUB_APPLIED_MAX];
 int stub_applied_n;

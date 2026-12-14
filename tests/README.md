@@ -10,20 +10,23 @@ make -C tests/host
 ```
 
 The Core 1 bus model (`mb_core`: the two 6522 VIAs and the AY register protocol) compiled for
-the host and driven the way the Apple II drives it, through `mb_core_bus_read()`,
-`mb_core_bus_write()` and `mb_core_tick_phi0()`. Covers reset state, ports and DDRs, register
-read-back, IER/IFR and the IRQ line, Timer 1 and Timer 2 (one-shot, free-run, the documented
-"N - 14 after 15 ticks"), and AY latch/write/read/reset with each register's bit mask, both chips,
-and the non-blocking audio queue. Core 0's audio synthesis (`ay_audio.c`) is stubbed out; the
+the host and driven the way the Apple II drives it, through `mb_core_bus_read()` and
+`mb_core_bus_write()`, with the PHI0 cycle count (`mb_host_cycles`, which `mb_cycles()` returns on
+the host) advanced a cycle at a time and Core 1's work between accesses (`mb_core_tick_all()`) run
+after each. Covers reset state, ports and DDRs, register read-back, IER/IFR and the IRQ line,
+Timer 1 and Timer 2 cycle by cycle against the datasheet (N ... 0, `$FFFF`, then N again every
+N + 2 cycles; one-shot, free-run, the full `$FFFF` range, a new latch taking effect at the next
+reload, reads and flag clears in the very cycle of a time-out, catching up after Core 1 was busy
+for many periods, the count wrapping at 2^32), and AY latch/write/read/reset with each register's
+bit mask, both chips, and the non-blocking audio queue. Core 0's audio synthesis (`ay_audio.c`) is stubbed out; the
 stand-in in `stubs.c` records the sample each AY write is applied at, for the write-timing tests
 (section 5).
 
-`mb_core_tick_phi0()` is ARM assembly; for host builds `mb_core.h` has a C equivalent behind
-`#if defined(__arm__)`, so the firmware itself is unchanged.
+On the card the cycle count comes from hardware (`infra/phi0`: a PIO state machine counts PHI0 and
+DMA mirrors the count into RAM), and the timers are worked out from it rather than counted down.
 
-Failures fail the run. Documented differences from the 6522 datasheet are listed as
-`KNOWN DIFFERENCE` without failing: currently that Timer 1's free-run period is N + 1 ticks
-(the datasheet gives N + 2).
+Failures fail the run. Documented differences from the 6522 datasheet would be listed as
+`KNOWN DIFFERENCE` without failing; there are none now.
 
 ## 2. Core 1 read latency: `tests/timing/read_latency.py`
 
@@ -33,28 +36,41 @@ python3 tests/timing/read_latency.py build/a2picoMb-USB-DEV_<version>.elf
 ```
 
 The Apple II gives a card about 350 ns from the select edge to drive read data (AGENTS.md: 70
-cycles at 200 MHz). On Core 1, `board()` polls the PIO address FIFO and, while it waits, runs the
-VIA tick on each phi0 sync IRQ, so a read that arrives just after a tick has started waits for it.
+cycles at 200 MHz). On Core 1, `board()` polls the PIO address FIFO and, while it waits, does the
+work that has fallen due (a timer time-out, the IRQ line, the SSI-263 strobe) in small pieces,
+looking at the FIFO between each, so a read that arrives just after a piece has started waits for
+that piece. The timers need nothing on the cycles in between: they are worked out from the PHI0
+cycle count.
 
 The test loads the **built ELF** into Unicorn (an emulated Cortex-M33), emulates the PIO0 and SIO
 registers `board()` uses, runs `board()` to its idle loop, and then, for each timer situation
-(nothing due, Timer 2 roll-over, Timer 2 or Timer 1 firing, free-run with IRQ enabled, all four
-at once), raises a sync IRQ and drops a read into the address FIFO 0, 1, 2 ... cycles later,
-measuring the cycles until the data is pushed to the read state machine.
+(nothing due, Timer 2 or Timer 1 timing out, free-run with IRQ enabled, all four at once), drops a
+read into the address FIFO 0, 1, 2 ... cycles after the time-out fell due, measuring the cycles
+until the data is pushed to the read state machine. It does this for a `$Cn02` read and for the
+timer registers (`$Cn04`, `$Cn05`, `$Cn08`, `$Cn0D`), which work out the count and allow for a
+time-out in their own cycle.
 
-**Pass/fail:** a timer event must not add more than `--max-extra` (default 8) cycles to the worst
-case of an ordinary tick. That holds whatever the cost model's calibration. Cycle counts come
-from a simple Cortex-M33 model (loads 2, stores 1, taken branches +1, push/pop 1 + registers,
-peripheral reads as loads); they compare builds fairly but are estimates, so the absolute 70-cycle
-budget is reported and only fails with `--strict`. `--trace` prints the worst cases instruction by
-instruction.
+**Pass/fail:** no read's worst case may exceed `--limit` (default 96): the slowest read of release
+2026-12-11-dp2 by the same model (its IFR read), which ticked the timers on every cycle and runs
+fine on the Apple II. Comparing with a release measured the same way holds whatever the cost
+model's calibration. Cycle counts come from a simple Cortex-M33 model (loads 2, stores 1, taken
+branches +1, push/pop 1 + registers, peripheral reads as loads); they compare builds fairly but are
+estimates, so the absolute 70-cycle budget is reported and only fails with `--strict`. `--trace`
+prints the worst cases instruction by instruction.
 
 In a data port build it also measures the data port's reads (the `$C0nE` stream, the `$C800`
-window, the `$Cn10` ID, `$C0n2` and `$C0nA`) under every timer situation, with the same
-`--max-extra` rule, and reports how each compares with the slowest Mockingboard read. On the
-2026-12-11 build every one stays within +7 of its own ordinary-tick worst case; the window and
-`$C0n2` reads come out 2 and 3 estimated cycles over the slowest Mockingboard read, and the card
-plays both kinds of video on a real Apple II with them.
+window, the `$Cn10` ID, `$C0n2` and `$C0nA`) under every timer situation, with the same limit,
+and reports how each compares with the slowest Mockingboard read.
+
+Worst cases by this model, release 2026-12-11-dp2 (per-cycle tick) and with the cycle counter:
+
+| Read | dp2 | cycle counter |
+|---|---|---|
+| `$Cn02` (any VIA register but the timers) | 88 | 69 |
+| `$Cn04` T1C-L / `$Cn05` T1C-H | 91 / 89 | 89 / 86 |
+| `$Cn08` T2C-L | 92 | 78 |
+| `$Cn0D` IFR | 96 | 96 |
+| data port reads | 85-91 | 70-73 |
 
 The RP2350's GPIO coprocessor instructions (`mcrr p0, ...`, used by `gpio_set_dir()`), which
 Unicorn doesn't have, are replaced by one-cycle `nop.w` at load.
@@ -73,6 +89,16 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
   under three Timer 1 loads (quiet, free-run every 257 cycles, free-run every 3 cycles),
   interleaved. A read the card misses shows the Apple II's floating bus (`$A0`, `$00`, a screen
   character): this is how the read-deadline misses were first measured.
+
+- **`viatimer.s` + `viatimer_check.py`**: are the VIA timers cycle-exact? Starts T1 (free-run and
+  one-shot) and T2 with a latch of 20 and reads T1C-L, T1C-H, T2C-L, T2C-H or IFR at every cycle 4
+  to 50 after the start (through the time-out at 22, the reload and T1's next time-out at 44), and
+  compares all 322 samples with the 6522 datasheet. 13 Dec 2026: 25 runs, all exact (with and
+  without audio streaming); with the timer code of release 2026-12-11-dp2, 33 differ (T1 reloads a cycle early, IFR is
+  set a cycle late).
+- **`phi0test.s` + `phi0_check.py`**: is the hardware PHI0 cycle counter exact? Needs a build with
+  `-DA2PICOMB_PHI0_TESTREGS=ON` (the Apple II reads the count at `$Cn90-$Cn93`). The 6502 reads it
+  around loops of known length; the differences must match the 6502's own cycle count exactly.
 
 Code run through the a2kit receiver must return with carry clear (`CLC`, `RTS`); with carry set
 the receiver drops to the Monitor.

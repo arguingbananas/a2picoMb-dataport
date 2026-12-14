@@ -47,6 +47,14 @@ thousands of times a second, sound as they would on a real Mockingboard. a2picoM
 once per audio block (~1.45 ms), which turns such sound into a coarse alias. Music is unchanged, and
 plays about 3.5 ms behind the Apple II on USB. See `tests/hardware/ay_samples.py`.
 
+**Cycle-exact 6522 timers** (every variant): the card counts the Apple II's clock in hardware (a PIO
+state machine on PHI0, mirrored into RAM by DMA), and works each VIA timer out from that count, so a
+timer read gives the value a real 6522 would in that very cycle, and Core 1 no longer does any work on
+every cycle (it only acts when a timer runs out). a2picoMb counted the timers down once per cycle,
+which made a free-running Timer 1 one cycle short per period and could lose cycles while Core 1 was
+busy. `tests/hardware/viatimer_check.py` checks every timer register against the datasheet, cycle by
+cycle, on a real Apple II.
+
 **Tested** on an Apple II+ with an A2Pico2Lite W in slot 5 and a Super Serial Card in slot 2: the
 mb_core host tests and read-latency check pass (VIA reads take as long as without the data port);
 a 7-hour soak played the Apple-decodes music video 522 times with every frame and every note right.
@@ -102,9 +110,8 @@ These come from a2picoMb and are left as upstream has them:
 - **Bluetooth pairing isn't remembered** across power cycles: BTstack's flash writes are refused
   while Core 1 serves the bus, which is the safe outcome (Core 1 can't be paused for a flash erase).
   Pair the speaker again after power-on.
-- **6522 timer details** differ slightly from the datasheet: a free-running T1 period is one cycle
-  short (latch + 1, not latch + 2), a one-shot T1 reloads from the latch after it fires, and T2 keeps
-  counting in pulse-counting mode. `tests/host` lists these as known differences.
+- **6522 timer details:** T2 keeps counting down in pulse-counting mode (PB6 isn't wired), and a
+  one-shot T1 reloads from the latch after it fires and counts on, as in a2picoMb.
 - `CMakeLists.txt` mentions `test/ssi263_mock.c` and `test/usb_dev_selftest.c`, which aren't in
   the repository; they are only used when present, so the build doesn't need them.
 
@@ -133,6 +140,10 @@ MIT, like a2picoMb (see `LICENSE`, which keeps a2picoMb's copyright lines). Buil
   [Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD-3-Clause), with TinyUSB and BTstack as
   that SDK provides them (BTstack is used by the Bluetooth variant only; see its own license);
 - [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport) (MIT), the data port.
+
+The hardware PHI0 cycle counter (a PIO state machine with a DMA mirror) is an idea from
+[mockingboard-pico](https://github.com/kue-m/mockingboard-pico) by kue-m (MIT); the code here is a new
+implementation for the A2Pico2.
 
 `THIRD_PARTY_NOTICES.md` has the full license texts of everything in the firmware.
 
