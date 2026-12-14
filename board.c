@@ -51,7 +51,7 @@ static __always_inline uint32_t mb_getaddr(void) {
     if (!ADDR_FIFO_EMPTY() || mb_core_step_t2(0, now)) continue;
     if (!ADDR_FIFO_EMPTY() || mb_core_step_t2(1, now)) continue;
     if (!ADDR_FIFO_EMPTY() || mb_core_step_ssi()) continue;
-    if (!ADDR_FIFO_EMPTY()) continue;
+    if (!ADDR_FIFO_EMPTY()) continue;       // without this poll the idle read's worst case is 48, not 46
     if (mb_core_step_reset(&irq_level)) {   // a Ctrl-Reset, asked for by handler() below
       a2pico_irq(irq_level);
 #if A2PICOMB_DATAPORT
