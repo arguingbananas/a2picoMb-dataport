@@ -174,8 +174,9 @@ static __always_inline void mb_core_request_reset(void) {
 }
 
 // The reset, if one is asked for: a piece of its own, which board.c runs only once nothing else is
-// due (the 6502 makes no bus accesses while /RESET is held, so its length doesn't matter). Sets
-// *irq_level to 0. Returns true if it did the reset.
+// due. Its length doesn't matter because the a2pico library's reset interrupt stops the bus state
+// machines while /RESET is held (and restarts them when it is released), so no access can arrive
+// meanwhile; keep it where that holds. Sets *irq_level to 0. Returns true if it did the reset.
 static __always_inline bool mb_core_step_reset(int *irq_level) {
     if (__builtin_expect(!mb_reset_pending, 1)) {
         return false;

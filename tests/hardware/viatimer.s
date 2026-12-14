@@ -10,7 +10,7 @@
 ;   T1C-L after INC T1C-H: two writes in back-to-back cycles (the old high byte 0, then 1), so the
 ;   card must time the second write by its own cycle W (INC's 6th), with latch $0114.
 ; Results at $5000, one block of 46 bytes per test in that order, then one byte: IFR after a fired
-; one-shot T1, its flag cleared and T1L-H written, two periods later ($00: T1L-H doesn't re-arm a
+; one-shot T1, its flag cleared and T1L-H written, three reloads later ($00: T1L-H doesn't re-arm a
 ; one-shot T1, as on a 6522). Interrupts are off and IER is 0.
 ; Build: make -C tests/hardware SLOT=5 viatimer.bin
 
@@ -92,7 +92,7 @@ NS   = 46                           ; samples per test
         sta IFR                     ; clear the flag of that time-out
         lda #0
         sta T1LH                    ; a latch write: no re-arm
-        DELAY 60                    ; T1 reloads and times out twice more meanwhile
+        DELAY 60                    ; T1 times out three more times meanwhile (W+66, +88, +110)
         lda IFR
         sta RES + 8 * NS
         lda #$7F
