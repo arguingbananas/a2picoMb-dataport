@@ -162,6 +162,30 @@ static __always_inline bool mb_core_update_irq(void) {
 // update after a timer time-out or CA1 strobe.
 extern bool mb_tick_pending_irq;
 
+// A reset of the Mockingboard asked for by the Apple II's reset line (mb_core_request_reset()),
+// carried out by Core 1 between steps (mb_core_step_reset()). Doing it there instead of in the
+// reset interrupt means it can't land in the middle of a step that would then undo part of it (for
+// example raise /IRQ again from flags the reset has just cleared).
+extern volatile bool mb_reset_pending;
+
+// From the reset interrupt (on Core 1): ask for the reset. The caller drives /IRQ low itself.
+static __always_inline void mb_core_request_reset(void) {
+    mb_reset_pending = true;
+}
+
+// The reset, if one is asked for: a piece of its own, which board.c runs only once nothing else is
+// due (the 6502 makes no bus accesses while /RESET is held, so its length doesn't matter). Sets
+// *irq_level to 0. Returns true if it did the reset.
+static __always_inline bool mb_core_step_reset(int *irq_level) {
+    if (__builtin_expect(!mb_reset_pending, 1)) {
+        return false;
+    }
+    mb_reset_pending = false;
+    mb_core_reset();
+    *irq_level = 0;
+    return true;
+}
+
 // The work for Core 1 between bus accesses, in small pieces: board.c checks for a waiting bus access
 // between them, so an access never waits for more than one piece. Nothing needs doing on the cycles
 // in between: the timers are worked out from the cycle count (see via6522.h). Each returns true if

@@ -15,6 +15,12 @@ data port revision. a2picoMb's own changes are in its
   `tests/timing/read_latency.py` is 69 estimated cycles for most registers, down from 88).
   `tests/hardware/viatimer_check.py` checks every timer register against the datasheet on a real
   Apple II. The counter idea is from kue-m's mockingboard-pico.
+- A T1L-H write no longer re-arms a one-shot Timer 1 that has fired: as on a 6522, only a T1C-H
+  write does (it still clears the T1 flag). Software that writes the next period into the latch
+  after the time-out no longer gets a spurious interrupt at the next reload.
+- Ctrl-Reset can no longer leave /IRQ asserted with no flag behind it: the reset interrupt now only
+  asks for the reset, and Core 1 carries it out between its other steps, so it can't land in the
+  middle of an interrupt line update that then undoes it.
 
 ## 2026-12-11-dp2
 

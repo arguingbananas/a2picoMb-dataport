@@ -51,6 +51,14 @@ static __always_inline uint32_t mb_getaddr(void) {
     if (!ADDR_FIFO_EMPTY() || mb_core_step_t2(0, now)) continue;
     if (!ADDR_FIFO_EMPTY() || mb_core_step_t2(1, now)) continue;
     if (!ADDR_FIFO_EMPTY() || mb_core_step_ssi()) continue;
+    if (!ADDR_FIFO_EMPTY()) continue;
+    if (mb_core_step_reset(&irq_level)) {   // a Ctrl-Reset, asked for by handler() below
+      a2pico_irq(irq_level);
+#if A2PICOMB_DATAPORT
+      dp_active = false;
+#endif
+      continue;
+    }
     tight_loop_contents();
   }
   return A2_PIO->rxf[SM_ADDR];
@@ -59,7 +67,7 @@ static __always_inline uint32_t mb_getaddr(void) {
 static void __time_critical_func(handler)(bool asserted) {
   if (asserted) {
     a2pico_irq(false);
-    mb_core_reset();
+    mb_core_request_reset();   // Core 1 resets the Mockingboard between steps (mb_getaddr)
 #if A2PICOMB_DATAPORT
     dp_active = false;
 #endif

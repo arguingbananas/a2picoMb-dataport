@@ -9,7 +9,9 @@
 ;   T1 free-run: T1C-L, T1C-H, IFR; T1 one-shot: IFR; T2: T2C-L, T2C-H, IFR;
 ;   T1C-L after INC T1C-H: two writes in back-to-back cycles (the old high byte 0, then 1), so the
 ;   card must time the second write by its own cycle W (INC's 6th), with latch $0114.
-; Results at $5000, one block of 46 bytes per test in that order. Interrupts are off and IER is 0.
+; Results at $5000, one block of 46 bytes per test in that order, then one byte: IFR after a fired
+; one-shot T1, its flag cleared and T1L-H written, two periods later ($00: T1L-H doesn't re-arm a
+; one-shot T1, as on a 6522). Interrupts are off and IER is 0.
 ; Build: make -C tests/hardware SLOT=5 viatimer.bin
 
 .ifndef SLOT
@@ -19,6 +21,7 @@ VIA  = $C000 + SLOT * $100
 T1CL = VIA + 4
 T1CH = VIA + 5
 T1LL = VIA + 6
+T1LH = VIA + 7
 T2CL = VIA + 8
 T2CH = VIA + 9
 ACR  = VIA + 11
@@ -82,6 +85,16 @@ NS   = 46                           ; samples per test
         TEST T2CH, T2CH, 5
         TEST T2CH, IFR, 6
         TEST T1CH, T1CL, 7, rmw
+        lda #0                      ; ACR is still one-shot
+        sta T1CH                    ; start: the time-out comes 22 cycles later
+        DELAY 40
+        lda #$40
+        sta IFR                     ; clear the flag of that time-out
+        lda #0
+        sta T1LH                    ; a latch write: no re-arm
+        DELAY 60                    ; T1 reloads and times out twice more meanwhile
+        lda IFR
+        sta RES + 8 * NS
         lda #$7F
         sta IFR                     ; leave no flags behind
         plp

@@ -24,6 +24,7 @@ audio_queue_t mb_audio_queues[MB_NUM_QUEUES];
 ssi263_t mb_ssi263;
 uint32_t mb_ssi263_ca1_seen;
 bool mb_tick_pending_irq;
+volatile bool mb_reset_pending;
 static mb_time_us_fn_t mb_time_us;
 
 void mb_core_set_time_source(mb_time_us_fn_t fn) {
@@ -103,6 +104,7 @@ static __always_inline void handle_ay_orb_write(via6522_t *target_via, uint8_t d
 
 void mb_core_init(void) {
     mb_tick_pending_irq = false;
+    mb_reset_pending = false;
     uint32_t now = mb_cycles();
     for (int i = 0; i < MB_NUM_VIAS; i++) {
         via6522_init(&mb_vias[i], now);

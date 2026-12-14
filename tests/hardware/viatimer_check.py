@@ -4,7 +4,8 @@ Runs viatimer.bin on the Apple II (make -C tests/hardware SLOT=n viatimer.bin) a
 sample with the datasheet: a timer started (T1C-H / T2C-H written) in cycle W with latch N reads N in
 W+1, ..., 0 in W+N+1, $FFFF in W+N+2 (the time-out: the interrupt flag is set), then T1 reloads and
 reads N again (a time-out every N + 2 cycles) while T2 counts on down ($FFFE, ...). The last test
-starts T1 with a read-modify-write (INC T1C-H), whose two writes come in back-to-back cycles.
+starts T1 with a read-modify-write (INC T1C-H), whose two writes come in back-to-back cycles. One
+more sample checks that a T1L-H write doesn't re-arm a one-shot T1 that has fired.
 
   python3 PATH/tests/hardware/viatimer_check.py --port /dev/ttyS0 [--repeat 5]    (from an a2kit checkout)
 """
@@ -48,10 +49,10 @@ TESTS = [
 
 
 def one_run(s, port):
-    s.send_blob(bytes(NS * len(TESTS)), RES)
+    s.send_blob(bytes(NS * len(TESTS) + 1), RES)
     s.send_blob(open(os.path.join(HERE, "viatimer.bin"), "rb").read(), CODE)
     s.finish(CODE)
-    return send.read_memory(port, RES, NS * len(TESTS), 5)
+    return send.read_memory(port, RES, NS * len(TESTS) + 1, 5)
 
 
 def main():
@@ -73,8 +74,11 @@ def main():
                     wrong.append("%s at W+%d: got $%02X, want $%02X" % (name, j, got & mask, want(j)))
             if a.show and r == 0:
                 print("%-18s %s" % (name, " ".join("%02X" % (raw[t * NS + i] & mask) for i in range(NS))))
+        rearm = raw[NS * len(TESTS)] & 0xC0         # a fired one-shot T1 after a T1L-H write
+        if rearm:
+            wrong.append("one-shot T1 after a T1L-H write: IFR6 set again (got $%02X, want $00)" % rearm)
         bad_runs += 1 if wrong else 0
-        print("run %2d: %d samples, %d differ from the datasheet" % (r + 1, NS * len(TESTS), len(wrong)))
+        print("run %2d: %d samples, %d differ from the datasheet" % (r + 1, NS * len(TESTS) + 1, len(wrong)))
         for w in wrong[:20]:
             print("    " + w)
     print("PASS" if bad_runs == 0 else "FAIL: %d of %d runs differ" % (bad_runs, a.repeat))

@@ -275,9 +275,11 @@ static void test_one_shot_keeps_counting(void) {
     CHECK(rd16(LEFT, T1CL) == 8, "reloaded to N after the one-shot time-out (got %04X)", rd16(LEFT, T1CL));
     ticks(50);
     CHECK((mb_vias[0].ifr & 0x40) == 0, "no second flag in one-shot mode");
-    wr(LEFT, T1LH, 0);                            /* a T1L-H write re-arms the one-shot flag */
+    wr(LEFT, T1LH, 0);                            /* a T1L-H write doesn't re-arm it (6522, MAME) */
+    CHECK(ticks_until_ifr(LEFT, 0x40, 100) < 0, "T1L-H write leaves a fired one-shot T1 quiet");
+    wr(LEFT, T1CH, 0);                            /* a T1C-H write does */
     int t = ticks_until_ifr(LEFT, 0x40, 100);
-    CHECK(t > 0 && t <= 10, "T1L-H write re-arms one-shot: IFR6 at the next time-out (%d)", t);
+    CHECK(t > 0 && t <= 10, "T1C-H write re-arms one-shot: IFR6 at the time-out (%d)", t);
 }
 
 static void test_catch_up_after_a_stall(void) {
@@ -606,6 +608,29 @@ static void test_ay_writes_without_renderer(void) {
     CHECK(stub_applied_n == 1 && stub_applied[0].sample == -1, "after the stream stops, writes apply at once again");
 }
 
+static void test_reset_from_the_reset_line(void) {
+    /* Ctrl-Reset with a timer interrupt pending: the reset interrupt only asks (it could otherwise
+     * land inside a step that then raises /IRQ again from cleared flags); Core 1 does the reset as
+     * a piece of its own once the steps are done. */
+    fresh();
+    wr(LEFT, IER, 0xC0);
+    wr(LEFT, ACR, 0x40);
+    wr(LEFT, T1CL, 3); wr(LEFT, T1CH, 0);
+    ticks(10);
+    CHECK(mb_core_get_irq() && mb_diag.irq_line_asserted, "T1 interrupt pending before the reset");
+    mb_core_request_reset();
+    mb_host_cycles++;
+    mb_core_tick_all(mb_host_cycles);             /* steps still due run first, whole */
+    mb_diag.irq_line_asserted = true;             /* as a step finishing after the request leaves it */
+    int level = -1;
+    CHECK(mb_core_step_reset(&level) && level == 0, "the reset step drives /IRQ low (got %d)", level);
+    CHECK(!mb_diag.irq_line_asserted && !mb_core_get_irq(), "no interrupt after the reset");
+    CHECK(rd(LEFT, IER) == 0x80 && rd(LEFT, IFR) == 0 && rd(LEFT, ACR) == 0,
+          "VIA registers reset (IER %02X IFR %02X ACR %02X)", rd(LEFT, IER), rd(LEFT, IFR), rd(LEFT, ACR));
+    CHECK(ticks_until_ifr(LEFT, 0x40, 100) < 0, "no T1 interrupt afterwards");
+    CHECK(!mb_reset_pending, "the request is cleared");
+}
+
 int main(void) {
     test_reset_state();
     test_ports_and_ddr();
@@ -624,6 +649,7 @@ int main(void) {
     test_catch_up_after_a_stall();
     test_count_wraps();
     test_power_up_counters();
+    test_reset_from_the_reset_line();
     test_ay_write_read_all();
     test_ay_chips_independent();
     test_ay_reset_and_inactive();
