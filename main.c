@@ -20,10 +20,12 @@
 #if SSI263_ENABLE_MOCK
 #include "ssi263_mock.h"
 #endif
+#include "phi0_counter.h"
 
 int main(void) {
     stdio_init_all();
 
+    phi0_counter_init();          // before a2pico_init(): board() starts the VIA timers from it
     a2pico_init(board);
 
     #if A2PICOMB_DATAPORT

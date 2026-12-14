@@ -14,40 +14,43 @@
 #if A2PICOMB_DATAPORT
 #include "dataport.h"
 #endif
-
-#define PHI0_CYCLES_PER_TICK 1
+#if A2PICOMB_PHI0_TESTREGS
+#include "phi0_counter.h"
+#endif
 
 volatile bool reset;
 
 #define ADDR_FIFO_EMPTY() (A2_PIO->fstat & (1u << (PIO_FSTAT_RXEMPTY_LSB + SM_ADDR)))
 
 // The Apple II allows ~350 ns (70 cycles at 200 MHz) from the select edge to read data on the
-// bus. The phi0 tick runs between bus accesses: its fast part every cycle, the rest
-// (timer underflows, SSI-263 strobe, IRQ line) one small step at a time, and only while no access
-// is waiting, so a read never waits for a whole underflow. See tests/timing/read_latency.py.
-static __always_inline void tick_steps(void) {
-  int irq_level = -1;
-  while (mb_core_tick_step(&irq_level)) {
-  }
+// bus. Between bus accesses Core 1 does the work that has fallen due (timer time-outs, the SSI-263
+// strobe, the IRQ line) one small step at a time, and only while no access is waiting, so a read
+// never waits for more than one step. The timers need nothing on the cycles in between: they are
+// worked out from the hardware PHI0 cycle count (infra/phi0). See tests/timing/read_latency.py.
+static __always_inline void tick_steps(uint32_t now) {
+  int irq_level = mb_core_tick_all(now);
   if (irq_level >= 0) {
     a2pico_irq(irq_level);
   }
 }
 
+// Wait for the next bus access, doing the work due meanwhile in small pieces with a look at the
+// address FIFO between each, so an access waits for one piece at most.
 static __always_inline uint32_t mb_getaddr(void) {
   while (ADDR_FIFO_EMPTY()) {
-    if (A2_PIO->irq & 1) {
-      pio_interrupt_clear(A2_PIO, 0);
-
-      // Tick 2 VIAs for 1 MHz Phi0 clock tick: the decrements now, the rest step by step
-      mb_core_tick_phi0_fast();
-    } else {
-      int irq_level = -1;
-      if (mb_core_tick_step(&irq_level) && irq_level >= 0) {
+    int irq_level = -1;
+    if (mb_core_step_irq(&irq_level)) {
+      if (irq_level >= 0) {
         a2pico_irq(irq_level);
       }
+      continue;
     }
-
+    uint32_t now = mb_cycles();
+    if (!ADDR_FIFO_EMPTY() || mb_core_step_t1(0, now)) continue;
+    if (!ADDR_FIFO_EMPTY() || mb_core_step_t1(1, now)) continue;
+    if (!ADDR_FIFO_EMPTY() || mb_core_step_t2(0, now)) continue;
+    if (!ADDR_FIFO_EMPTY() || mb_core_step_t2(1, now)) continue;
+    if (!ADDR_FIFO_EMPTY() || mb_core_step_ssi()) continue;
     tight_loop_contents();
   }
   return A2_PIO->rxf[SM_ADDR];
@@ -69,7 +72,6 @@ void __time_critical_func(board)(void) {
   mb_core_init();
 
   a2pico_resethandler(&handler);
-  a2pico_synchandler(NULL, PHI0_CYCLES_PER_TICK);
 
   while (true) {
     uint32_t pico = mb_getaddr();
@@ -92,7 +94,7 @@ void __time_critical_func(board)(void) {
           if (read) {
             a2pico_putdata(ssi263_bus_read(offset));
           } else {
-            tick_steps();
+            tick_steps(mb_cycles());
             ssi263_bus_write(offset, (uint8_t)a2pico_getdata());
           }
           continue;
@@ -101,6 +103,18 @@ void __time_critical_func(board)(void) {
         // Data port ID, and the claim on $C800 ($Cn10-$Cn3F): A7:A6 == 00
         if ((offset & 0xC0) == 0) {
           dp_id_access(offset, read);
+          continue;
+        }
+#endif
+#if A2PICOMB_PHI0_TESTREGS
+        // Test registers: a read of $Cn90 latches the PHI0 cycle count and returns its low byte;
+        // $Cn91-$Cn93 return the next bytes of that snapshot.
+        if (read && (offset & 0xFC) == 0x90) {
+          static uint32_t phi0_snap;
+          if (offset == 0x90) {
+            phi0_snap = phi0_ticks();
+          }
+          a2pico_putdata((phi0_snap >> (8 * (offset & 3))) & 0xFF);
           continue;
         }
 #endif
@@ -118,16 +132,17 @@ void __time_critical_func(board)(void) {
         a2pico_putdata(val);
 
         mb_core_bus_read_post(offset);
-        tick_steps();
+        tick_steps(mb_cycles());
         if (mb_core_update_irq()) {
           a2pico_irq(mb_diag.irq_line_asserted);
         }
       }
       // IOSEL Write
       else {
-        tick_steps();
+        uint32_t now = mb_cycles();         // the write's own cycle: its data comes at the end of it
+        tick_steps(now);
         uint32_t data = a2pico_getdata();
-        mb_core_bus_write(offset, data);
+        mb_core_bus_write(offset, data, now);
         if (mb_core_update_irq()) {
           a2pico_irq(mb_diag.irq_line_asserted);
         }

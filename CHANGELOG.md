@@ -6,6 +6,16 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
+- The 6522 timers are cycle-exact: the card counts the Apple II's clock in hardware (a PIO state
+  machine and DMA, `infra/phi0`) and works each timer out from the count, instead of counting the
+  timers down on Core 1 once per cycle. A free-running Timer 1 now times out every latch + 2 cycles,
+  as the datasheet gives (it was one short), IFR is set in the cycle the counter reads `$FFFF` (it
+  was one late), timers starting from `$FFFF` run the full 65,537 cycles, and no cycle is lost while
+  Core 1 is busy. Mockingboard and data port reads answer sooner (the worst case by
+  `tests/timing/read_latency.py` is 69 estimated cycles for most registers, down from 88).
+  `tests/hardware/viatimer_check.py` checks every timer register against the datasheet on a real
+  Apple II. The counter idea is from kue-m's mockingboard-pico.
+
 ## 2026-12-11-dp2
 
 - AY register writes are played at the time the 6502 made them. They used to be applied all at once

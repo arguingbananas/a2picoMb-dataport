@@ -1,6 +1,7 @@
 /*
  * Host unit tests for mb_core: the 6522 VIA model and the AY register protocol as the Apple II
- * drives them through mb_core_bus_read() / mb_core_bus_write(), and the per-phi0 tick.
+ * drives them through mb_core_bus_read() / mb_core_bus_write(), with the PHI0 cycle count (mb_cycles())
+ * advanced one cycle at a time, and Core 1's steps between bus accesses.
  *
  * Build and run: make -C tests/host
  *
@@ -33,8 +34,9 @@ static uint8_t rd(int via, int reg) {
     mb_core_bus_read_post(via | reg);
     return v;
 }
-static void wr(int via, int reg, uint8_t v) { mb_core_bus_write(via | reg, v); }
-static bool tick(void) { return mb_core_tick_phi0(); }
+static void wr(int via, int reg, uint8_t v) { mb_core_bus_write(via | reg, v, mb_host_cycles); }
+/* One PHI0 cycle, then everything Core 1 would do between bus accesses. True if the IRQ line changed. */
+static bool tick(void) { mb_host_cycles++; return mb_core_tick_all(mb_host_cycles) >= 0; }
 static void ticks(int n) { while (n--) tick(); }
 
 /* AY access the way Mockingboard software does it: ORB control codes 7 latch, 6 write, 5 read,
@@ -136,7 +138,7 @@ static void test_t1_one_shot(void) {
     wr(LEFT, T1CL, n); wr(LEFT, T1CH, 0);
     int t = ticks_until_ifr(LEFT, 0x40, 1000);
     CHECK(t > 0, "one-shot T1 sets IFR6");
-    KNOWN(t == n + 2, "T1 one-shot IFR6 after %d ticks; the datasheet says N + 1.5 cycles, so N + 2 = %d here", t, n + 2);
+    CHECK(t == n + 2, "T1 one-shot IFR6 after %d ticks; the datasheet says N + 1.5 cycles, so N + 2 = %d here", t, n + 2);
     rd(LEFT, T1CL);                                   /* reading T1C-L clears IFR6 */
     CHECK((rd(LEFT, IFR) & 0x40) == 0, "reading T1C-L clears IFR6");
     ticks(3 * (n + 2));
@@ -157,7 +159,7 @@ static void test_t1_free_run(void) {
     }
     CHECK(periods[0] > 0 && periods[0] == periods[1] && periods[1] == periods[2] && periods[2] == periods[3],
           "free-run period is steady (%d %d %d %d)", periods[0], periods[1], periods[2], periods[3]);
-    KNOWN(periods[0] == n + 2, "T1 free-run period is %d ticks; the 6522 datasheet gives N + 2 = %d", periods[0], n + 2);
+    CHECK(periods[0] == n + 2, "T1 free-run period is %d ticks; the 6522 datasheet gives N + 2 = %d", periods[0], n + 2);
 }
 
 static void test_t2_one_shot(void) {
@@ -181,12 +183,135 @@ static void test_full_range_timers(void) {
           "T2 from $FFFF: still $FFxx and no IFR5 after 15 ticks (got %02X, IFR %02X)", rd(LEFT, T2CH), rd(LEFT, IFR));
     int t = 15 + ticks_until_ifr(LEFT, 0x20, 70000);
     CHECK(t > 65000, "T2 from $FFFF times out after the full range (IFR5 after %d ticks)", t);
-    KNOWN(t == 65537, "T2 from $FFFF times out after %d ticks; N + 2 = 65537", t);
+    CHECK(t == 65537, "T2 from $FFFF times out after %d ticks; N + 2 = 65537", t);
     fresh();
     wr(LEFT, T1CL, 0xFF); wr(LEFT, T1CH, 0xFF);
     t = ticks_until_ifr(LEFT, 0x40, 70000);
     CHECK(t > 65000, "T1 one-shot from $FFFF times out after the full range (IFR6 after %d ticks)", t);
-    KNOWN(t == 65537, "T1 one-shot from $FFFF times out after %d ticks; N + 2 = 65537", t);
+    CHECK(t == 65537, "T1 one-shot from $FFFF times out after %d ticks; N + 2 = 65537", t);
+}
+
+/* ---- the timers worked out from the cycle count ---- */
+static uint16_t rd16(int via, int lo) {   /* both bytes in one cycle (the test can, a 6502 can't) */
+    uint8_t h = rd(via, lo + 1);
+    return (uint16_t)(rd(via, lo) | h << 8);
+}
+
+static void test_t1_sequence(void) {
+    /* The 6522 sequence around a time-out: N ... 1, 0, $FFFF, then N again (free-run, period N + 2). */
+    fresh();
+    const int n = 5;
+    wr(LEFT, ACR, 0x40);
+    wr(LEFT, T1CL, n); wr(LEFT, T1CH, 0);
+    static const uint16_t want[] = {5, 4, 3, 2, 1, 0, 0xFFFF, 5, 4, 3, 2, 1, 0, 0xFFFF, 5};
+    for (unsigned k = 0; k < sizeof want / sizeof want[0]; k++) {
+        mb_host_cycles++;                         /* read before Core 1's steps: the read catches up */
+        uint16_t v = rd16(LEFT, T1CL);
+        CHECK(v == want[k], "T1 %u cycles after the write: got %04X, want %04X", k + 1, v, want[k]);
+        mb_core_tick_all(mb_host_cycles);
+    }
+}
+
+static void test_t2_counts_on(void) {
+    /* T2 reads N in the cycle after the write, times out at $FFFF and counts on down: $FFFE, ... */
+    fresh();
+    wr(LEFT, T2CL, 3); wr(LEFT, T2CH, 0);
+    static const uint16_t want[] = {3, 2, 1, 0, 0xFFFF, 0xFFFE, 0xFFFD};
+    for (unsigned k = 0; k < sizeof want / sizeof want[0]; k++) {
+        mb_host_cycles++;
+        bool before = mb_vias[0].ifr & 0x20;
+        uint16_t v = rd16(LEFT, T2CL);            /* (the T2C-L read clears IFR5 again) */
+        if (k == 4) CHECK(!before, "no IFR5 before the time-out cycle");
+        CHECK(v == want[k], "T2 %u cycles after the write: got %04X, want %04X", k + 1, v, want[k]);
+        mb_core_tick_all(mb_host_cycles);
+    }
+}
+
+static void test_flags_in_the_time_out_cycle(void) {
+    /* A read in the very cycle of a time-out sees it, before Core 1's idle loop gets there. */
+    fresh();
+    wr(LEFT, T1CL, 10); wr(LEFT, T1CH, 0);
+    mb_host_cycles += 11;                         /* one cycle before: no flag */
+    CHECK((rd(LEFT, IFR) & 0x40) == 0, "no IFR6 the cycle before the time-out");
+    mb_host_cycles += 1;                          /* the time-out cycle, no steps run yet */
+    CHECK((rd(LEFT, IFR) & 0x40) != 0, "IFR read in the time-out cycle sees IFR6");
+    fresh();
+    wr(LEFT, T2CL, 10); wr(LEFT, T2CH, 0);
+    mb_host_cycles += 12;
+    rd(LEFT, T2CL);                               /* clears IFR5: the time-out must not come after */
+    mb_core_tick_all(mb_host_cycles + 5);
+    CHECK((mb_vias[0].ifr & 0x20) == 0, "a T2C-L read in the time-out cycle clears IFR5 for good");
+    fresh();
+    wr(LEFT, T1CL, 10); wr(LEFT, T1CH, 0);
+    mb_host_cycles += 12;
+    mb_core_tick_all(mb_host_cycles);             /* as board.c does before a write */
+    wr(LEFT, IFR, 0x40);
+    mb_core_tick_all(mb_host_cycles + 5);
+    CHECK((mb_vias[0].ifr & 0x40) == 0, "an IFR write in the time-out cycle clears IFR6 for good");
+}
+
+static void test_latch_change_next_period(void) {
+    /* A new latch (T1L-L/H) is used from the next reload; the period running finishes as it was. */
+    fresh();
+    wr(LEFT, ACR, 0x40);
+    wr(LEFT, T1CL, 20); wr(LEFT, T1CH, 0);
+    ticks(5);
+    wr(LEFT, T1LL, 40);
+    wr(LEFT, IFR, 0x40);
+    int first = 5 + ticks_until_ifr(LEFT, 0x40, 1000);
+    CHECK(first == 22, "the running period keeps the old latch (IFR6 at %d, want 22)", first);
+    wr(LEFT, IFR, 0x40);
+    int next = ticks_until_ifr(LEFT, 0x40, 1000);
+    CHECK(next == 42, "the next period uses the new latch (%d, want 42)", next);
+}
+
+static void test_one_shot_keeps_counting(void) {
+    /* One-shot: after the time-out T1 reloads from the latch and counts on, with no new flag. */
+    fresh();
+    wr(LEFT, T1CL, 8); wr(LEFT, T1CH, 0);
+    ticks(10);                                    /* the time-out */
+    wr(LEFT, IFR, 0x40);
+    ticks(1);
+    CHECK(rd16(LEFT, T1CL) == 8, "reloaded to N after the one-shot time-out (got %04X)", rd16(LEFT, T1CL));
+    ticks(50);
+    CHECK((mb_vias[0].ifr & 0x40) == 0, "no second flag in one-shot mode");
+    wr(LEFT, T1LH, 0);                            /* a T1L-H write re-arms the one-shot flag */
+    int t = ticks_until_ifr(LEFT, 0x40, 100);
+    CHECK(t > 0 && t <= 10, "T1L-H write re-arms one-shot: IFR6 at the next time-out (%d)", t);
+}
+
+static void test_catch_up_after_a_stall(void) {
+    /* Core 1 busy for many periods: nothing is lost or drifts; the count stays exact. */
+    fresh();
+    wr(LEFT, ACR, 0x40);
+    wr(LEFT, T1CL, 98); wr(LEFT, T1CH, 0);       /* period 100 */
+    uint32_t w = mb_host_cycles;
+    mb_host_cycles += 100 * 1000 + 37;            /* 1000 periods later, no steps run */
+    uint16_t v = rd16(LEFT, T1CL);
+    CHECK(v == 62, "T1 exact after 1000 periods unattended (got %d, want %d)", v, 62);
+    CHECK((uint32_t)(mb_vias[0].t1_due - w) == 100 * 1001, "next time-out in step with the first");
+}
+
+static void test_count_wraps(void) {
+    /* The cycle count wraps at 2^32 (about 71 minutes): timers carry on across it. */
+    mb_host_cycles = 0xFFFFFF00u;
+    fresh();
+    wr(LEFT, ACR, 0x40);
+    wr(LEFT, T1CL, 0xFE); wr(LEFT, T1CH, 0);     /* period 256: times out at 0 exactly */
+    int t = ticks_until_ifr(LEFT, 0x40, 1000);
+    CHECK(t == 256, "T1 times out across the wrap (%d)", t);
+    wr(LEFT, IFR, 0x40);
+    CHECK(ticks_until_ifr(LEFT, 0x40, 1000) == 256, "and keeps its period after it");
+    mb_host_cycles = 0;
+}
+
+static void test_power_up_counters(void) {
+    /* After reset both counters read $FFFF and count down; T1's free-running time-outs set no flag. */
+    fresh();
+    ticks(1);
+    CHECK(rd16(LEFT, T1CL) == 0xFFFE && rd16(RIGHT, T2CL) == 0xFFFE, "counters count down from $FFFF");
+    ticks(70000);
+    CHECK((mb_vias[0].ifr & 0x60) == 0 && (mb_vias[1].ifr & 0x60) == 0, "no timer flag without a timer write");
 }
 
 /* ---- the AY protocol ---- */
@@ -491,6 +616,14 @@ int main(void) {
     test_t1_free_run();
     test_t2_one_shot();
     test_full_range_timers();
+    test_t1_sequence();
+    test_t2_counts_on();
+    test_flags_in_the_time_out_cycle();
+    test_latch_change_next_period();
+    test_one_shot_keeps_counting();
+    test_catch_up_after_a_stall();
+    test_count_wraps();
+    test_power_up_counters();
     test_ay_write_read_all();
     test_ay_chips_independent();
     test_ay_reset_and_inactive();
