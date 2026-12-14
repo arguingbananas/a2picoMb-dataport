@@ -10,25 +10,30 @@
 #include <hardware/pio.h>
 #include <hardware/pio_instructions.h>
 
-// The a2pico library's PHI0 pin (GP1 on the A2Pico2): a Schmitt-trigger input without pulls.
-#define PHI0_GPIO 1
+#include "a2pico2.pio.h"   // the a2pico library's pins: GPIO_PHI0
 
 volatile uint32_t phi0_mirror;
 
 // Four instructions: count each cycle (a rising then a falling edge of PHI0), pushing the count.
-//   loop: wait 1 gpio PHI0
+//   loop: wait 1 gpio PHI0 [31]
 //         wait 0 gpio PHI0
-//         in y, 32        ; autopush: the count goes to the RX FIFO
+//         in y, 32 [31]   ; autopush: the count goes to the RX FIFO at once, then the delay
 //         jmp y-- loop    ; y counts down from 0, so the mirror holds minus the cycles
+// The [31] delays ignore PHI0 for 32 clocks (~210 ns at 150 MHz) after each edge, so ringing can't
+// count as an extra cycle (the a2pico library's "sync" program does the same); a PIO delay comes
+// after its instruction, so the count is still pushed straight after the falling edge.
 // Both branches of "jmp y--" lead to the first instruction, so it is a plain counter.
 void phi0_counter_init(void) {
     uint16_t code[4] = {
-        pio_encode_wait_gpio(true, PHI0_GPIO),
-        pio_encode_wait_gpio(false, PHI0_GPIO),
-        pio_encode_in(pio_y, 32),
+        pio_encode_wait_gpio(true, GPIO_PHI0) | pio_encode_delay(31),
+        pio_encode_wait_gpio(false, GPIO_PHI0),
+        pio_encode_in(pio_y, 32) | pio_encode_delay(31),
         pio_encode_jmp_y_dec(0),
     };
-    const pio_program_t program = {.instructions = code, .length = 4, .origin = -1};
+    const pio_program_t program = {
+        .instructions = code, .length = 4, .origin = -1,
+        .pio_version = 0, .used_gpio_ranges = 1,   // GPIO 0-15: pio2's GPIO base must stay 0
+    };
 
     // pio2 is free on the RP2350 (the a2pico library uses pio0 and pio1)
     PIO pio = pio2;

@@ -3,7 +3,8 @@
 Runs viatimer.bin on the Apple II (make -C tests/hardware SLOT=n viatimer.bin) and compares every
 sample with the datasheet: a timer started (T1C-H / T2C-H written) in cycle W with latch N reads N in
 W+1, ..., 0 in W+N+1, $FFFF in W+N+2 (the time-out: the interrupt flag is set), then T1 reloads and
-reads N again (a time-out every N + 2 cycles) while T2 counts on down ($FFFE, ...).
+reads N again (a time-out every N + 2 cycles) while T2 counts on down ($FFFE, ...). The last test
+starts T1 with a read-modify-write (INC T1C-H), whose two writes come in back-to-back cycles.
 
   python3 PATH/tests/hardware/viatimer_check.py --port /dev/ttyS0 [--repeat 5]    (from an a2kit checkout)
 """
@@ -41,6 +42,8 @@ TESTS = [
     ("T2 T2C-L", lambda j: t2(j) & 0xFF, 0xFF),
     ("T2 T2C-H", lambda j: t2(j) >> 8, 0xFF),
     ("T2 IFR5", lambda j: 0x20 if j >= N + 2 else 0, 0xA0),
+    # INC T1C-H: its last write (1) starts T1 with latch $0100 + N, so it reads $0114 + 1 - j
+    ("T1C-L after INC T1C-H", lambda j: (0x0100 + N + 1 - j) & 0xFF, 0xFF),
 ]
 
 
