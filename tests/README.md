@@ -53,7 +53,10 @@ time-out in their own cycle.
 **Pass/fail:** no read's worst case may exceed `--limit` (default 96): the slowest read of release
 2026-12-11-dp2 by the same model (its IFR read), which ticked the timers on every cycle and runs
 fine on the Apple II. Comparing with a release measured the same way holds whatever the cost
-model's calibration. Cycle counts come from a simple Cortex-M33 model (loads 2, stores 1, taken
+model's calibration. Each read must also stay within `--slack` cycles (default 4) of its entry in
+the script's `BASELINE` table (the worst cases below), so a change that makes a read slower fails
+even while it is under the limit; a change meant to cost cycles updates the table and says why.
+Cycle counts come from a simple Cortex-M33 model (loads 2, stores 1, taken
 branches +1, push/pop 1 + registers, peripheral reads as loads); they compare builds fairly but are
 estimates, so the absolute 70-cycle budget is reported and only fails with `--strict`. `--trace`
 prints the worst cases instruction by instruction.
@@ -67,13 +70,17 @@ Worst cases by this model, release 2026-12-11-dp2 (per-cycle tick) and with the 
 | Read | dp2 | cycle counter |
 |---|---|---|
 | `$Cn02` (any VIA register but the timers) | 88 | 69 |
-| `$Cn04` T1C-L / `$Cn05` T1C-H | 91 / 89 | 89 / 86 |
+| `$Cn04` T1C-L / `$Cn05` T1C-H | 91 / 89 | 89 / 86; 92 / 89 with T1 a period overdue |
 | `$Cn08` T2C-L | 92 | 78 |
 | `$Cn0D` IFR | 96 | 96 |
 | data port reads | 85-91 | 70-73 |
 
 The RP2350's GPIO coprocessor instructions (`mcrr p0, ...`, used by `gpio_set_dir()`), which
 Unicorn doesn't have, are replaced by one-cycle `nop.w` at load.
+
+The "T1 a period overdue" state (latch 2, Core 1 more than a period behind) takes the rare path of
+the T1 count; two or more periods behind also needs a division (about 10 cycles more), which only
+a latch of a few cycles or a stall of Core 1 can cause, and isn't measured.
 
 ## 3. On a real Apple II: `tests/hardware`
 
@@ -93,9 +100,11 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
 - **`viatimer.s` + `viatimer_check.py`**: are the VIA timers cycle-exact? Starts T1 (free-run and
   one-shot) and T2 with a latch of 20 and reads T1C-L, T1C-H, T2C-L, T2C-H or IFR at every cycle 4
   to 50 after the start (through the time-out at 22, the reload and T1's next time-out at 44), and
-  compares all 322 samples with the 6522 datasheet. 13 Dec 2026: 25 runs, all exact (with and
-  without audio streaming); with the timer code of release 2026-12-11-dp2, 33 differ (T1 reloads a cycle early, IFR is
-  set a cycle late).
+  compares the samples with the 6522 datasheet. 13 Dec 2026: 25 runs, all exact (with and
+  without audio streaming); with the timer code of release 2026-12-11-dp2, 33 of 322 differ (T1
+  reloads a cycle early, IFR is set a cycle late). An eighth test starts T1 with `INC T1C-H`, whose
+  two writes come in back-to-back cycles, so the card must time the second by its own cycle (368
+  samples in all): 20 runs exact on the USB data port and Bluetooth builds.
 - **`phi0test.s` + `phi0_check.py`**: is the hardware PHI0 cycle counter exact? Needs a build with
   `-DA2PICOMB_PHI0_TESTREGS=ON` (the Apple II reads the count at `$Cn90-$Cn93`). The 6502 reads it
   around loops of known length; the differences must match the 6502's own cycle count exactly.

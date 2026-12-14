@@ -48,7 +48,7 @@
 // hardware (infra/phi0/phi0_counter.h: a PIO state machine counts every cycle and DMA mirrors the
 // count into RAM), so the timers below need no work per cycle: a timer read is worked out from the
 // count, and Core 1 only acts at a time-out. Host tests set the count themselves.
-#if defined(__arm__) || defined(__thumb__)
+#if PICO_ON_DEVICE   // set by the Pico SDK for firmware builds (not by host builds, even on ARM)
 extern volatile uint32_t phi0_mirror;
 static __always_inline uint32_t mb_cycles(void) { return 0u - phi0_mirror; }   // the PIO counts down
 #else
@@ -147,9 +147,12 @@ bool via6522_catch_up(via6522_t *via, uint32_t now);
 static __always_inline uint16_t via6522_t1_value(const via6522_t *via, uint32_t now) {
     int32_t d = (int32_t)(now - via->t1_due);
     if (__builtin_expect(d >= 0, 0)) {
-        uint32_t j = (uint32_t)d;
-        if (__builtin_expect(j >= (uint32_t)via->t1_latch + 2, 0)) {
-            j %= (uint32_t)via->t1_latch + 2;           // more than a period behind
+        uint32_t j = (uint32_t)d, period = (uint32_t)via->t1_latch + 2;
+        if (__builtin_expect(j >= period, 0)) {         // more than a period behind: only with a
+            j -= period;                                // latch of a few cycles, or a stall
+            if (__builtin_expect(j >= period, 0)) {
+                j %= period;                            // two or more: a division (~10 cycles more)
+            }
         }
         return j == 0 ? 0xFFFF : (uint16_t)(via->t1_latch + 1 - j);
     }

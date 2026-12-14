@@ -23,7 +23,9 @@ the same model for every build, so builds compare fairly; absolute numbers are e
 Pass/fail: every read's worst case, with or without timer events, must be within --limit cycles
 (default 96: the slowest read of release 2026-12-11-dp2 by this same model, its IFR read, which
 runs fine on the Apple II; that release ticked the timers on every cycle). Comparing with a
-release measured by the same model holds whatever the model's absolute calibration. What a timer
+release measured by the same model holds whatever the model's absolute calibration. Each read
+must also stay within --slack cycles (default 4) of its BASELINE entry below, so a regression
+fails even while it is under --limit. What a timer
 event adds over no timer due is reported, and how each data port read compares with the slowest
 Mockingboard read. The absolute --budget (AGENTS.md: 70 cycles at 200 MHz) is reported against the
 estimate; add --strict to fail on it too. Exit status 1 on failure. Needs: unicorn, capstone, pyelftools (and a host C
@@ -56,7 +58,7 @@ def via_offsets():
     src = ("#include <stdio.h>\n#include <stddef.h>\n#include \"mb_core.h\"\n"
            "#define F(f) printf(\"%s %zu\\n\", #f, offsetof(via6522_t, f));\n"
            "int main(void){printf(\"size %zu\\n\", sizeof(via6522_t));F(acr)F(ifr)F(ier)F(t1_due)"
-           "F(t1_run)F(t1_flag)F(t1_underflowed)F(t2_due)F(t2_armed)return 0;}\n")
+           "F(t1_run)F(t1_latch)F(t1_flag)F(t1_underflowed)F(t2_due)F(t2_armed)return 0;}\n")
     with tempfile.TemporaryDirectory() as d:
         c, exe = os.path.join(d, "o.c"), os.path.join(d, "o")
         open(c, "w").write(src)
@@ -269,6 +271,12 @@ def set_state(b, off, state):
         else:
             put(via, "t2_due", NOW, 4)
             put(via, "t2_armed", 0x20)
+    if "t1_behind" in state:                                   # VIA 0's T1 periods overdue
+        put(0, "t1_latch", state["t1_latch"], 2)
+        put(0, "t1_run", state["t1_latch"], 2)
+        put(0, "t1_due", NOW - state["t1_behind"], 4)
+        put(0, "t1_underflowed", 0)
+        put(0, "t1_flag", 0x40)
     for via in (0, 1):
         put(via, "acr", state.get("acr", 0))
         put(via, "ier", state.get("ier", 0))
@@ -290,10 +298,27 @@ STATES = [
     {"name": "T1 free-run, IRQ enabled", "underflow": [(0, 1)], "acr": 0x40, "ier": 0x40},
     {"name": "all four timers due, IRQ on", "underflow": [(0, 1), (1, 1), (0, 2), (1, 2)],
      "acr": 0x40, "ier": 0x60},
+    # A tiny free-run period (4 cycles) with Core 1 more than a period behind: a T1 read then takes
+    # via6522_t1_value's rare path. (Two or more periods behind adds a division, about 10 cycles,
+    # and needs a latch under a few cycles or a stall of Core 1; not covered here.)
+    {"name": "T1 latch 2, a period overdue", "underflow": [], "t1_behind": 5, "t1_latch": 2,
+     "acr": 0x40, "ier": 0x40},
 ]
 
 # Timer register reads (slot 5, left VIA): they work out the count, and catch up a time-out due
 # in their own cycle that Core 1's idle loop hasn't reached yet.
+# Each read's worst case by this model when the timers moved to the PHI0 cycle counter (the same on
+# the USB, data port and Bluetooth builds; tests/README.md). A read more than --slack cycles slower
+# than this fails, so a regression shows even while it is under --limit; after a change that is
+# meant to cost cycles, update the number here and say why in the PR.
+BASELINE = {
+    "no timer due": 44, "T2 one-shot fires (VIA 0)": 60, "T1 one-shot fires (VIA 0)": 69,
+    "T1 free-run, IRQ enabled": 69, "all four timers due, IRQ on": 69, "T1 latch 2, a period overdue": 69,
+    "$Cn04 T1C-L": 92, "$Cn05 T1C-H": 89, "$Cn08 T2C-L": 78, "$Cn0D IFR": 96,
+    "$C0nE stream byte": 70, "$C800 window": 72, "$Cn10 ID": 70, "$C0n2 block ready": 73,
+    "$C0nA upload status": 70,
+}
+
 TIMER_READS = [
     ("$Cn04 T1C-L", 0x504 | RW_BIT),
     ("$Cn05 T1C-H", 0x505 | RW_BIT),
@@ -307,10 +332,13 @@ def main():
     ap.add_argument("elf")
     ap.add_argument("--budget", type=int, default=70, help="cycles allowed (AGENTS.md: 70 at 200 MHz); reported, fails only with --strict")
     ap.add_argument("--limit", type=int, default=96, help="slowest read allowed (default: release 2026-12-11-dp2's slowest, by this model)")
+    ap.add_argument("--slack", type=int, default=4, help="cycles a read may be slower than its BASELINE entry (default 4)")
     ap.add_argument("--strict", action="store_true", help="also fail when an estimate is over --budget")
     ap.add_argument("--max-delay", type=int, default=160, help="latest arrival after a timer falls due to try")
     ap.add_argument("--trace", action="store_true", help="print the instructions of each worst case")
     a = ap.parse_args()
+    def too_slow(name, worst):          # over the absolute limit, or slower than this read used to be
+        return worst > a.limit or worst > BASELINE[name] + a.slack
     off = via_offsets()
     b = Board(a.elf)
     b.boot_to_idle()
@@ -343,7 +371,7 @@ def main():
             ordinary = worst
         extra = worst - ordinary
         max_extra_seen = max(max_extra_seen, extra)
-        bad = worst > a.limit
+        bad = too_slow(st["name"], worst)
         extra_fail |= bad
         over |= worst > a.budget
         print("  %-30s %4d cycles worst (read arriving %3d after it fell due), %+4d vs no timer due  %s%s" % (
@@ -372,14 +400,14 @@ def main():
     for name, word in TIMER_READS:
         per_state = [worst_read(word, st) for st in STATES]
         plain, worst = per_state[0], max(per_state)
-        bad = worst > a.limit
+        bad = too_slow(name, worst)
         timer_fail |= bad
         print("  %-30s %4d cycles with no timer due, %4d worst (%+d)  %s%s" % (
             name, plain, worst, worst - plain, "FAIL" if bad else "ok",
             "  (over %d estimate)" % a.budget if worst > a.budget else ""))
         over |= worst > a.budget
     if timer_fail:
-        print("result: FAIL: a timer register read takes more than %d cycles" % a.limit)
+        print("result: FAIL: a timer register read takes more than %d cycles, or %d more than its baseline" % (a.limit, a.slack))
     dp_fail = False
     if "dp_active" in b.sym:
         via_worst = ordinary + max(0, max_extra_seen)
@@ -388,15 +416,17 @@ def main():
         for name, word, pokes in DP_READS:
             per_state = [worst_read(word, st, pokes) for st in STATES]
             plain, worst = per_state[0], max(per_state)
-            bad = worst > a.limit
+            bad = too_slow(name, worst)
             dp_fail |= bad
             print("  %-30s %4d cycles with no timer due, %4d worst (%+d), %+d vs the Mockingboard read  %s" % (
                 name, plain, worst, worst - plain, worst - via_worst, "FAIL" if bad else "ok"))
         if dp_fail:
-            print("result: FAIL: a data port read takes more than %d cycles" % a.limit)
+            print("result: FAIL: a data port read takes more than %d cycles, or %d more than its baseline" % (a.limit, a.slack))
     fail = extra_fail or timer_fail or dp_fail or (a.strict and over)
     if extra_fail:
-        print("result: FAIL: a Mockingboard read takes more than %d cycles" % a.limit)
+        print("result: FAIL: a Mockingboard read takes more than %d cycles, or %d more than its baseline" % (a.limit, a.slack))
+    elif timer_fail or dp_fail:
+        pass                            # already reported above
     elif over:
         print("result: ok (every read within %d cycles); estimates above %d cycles: %s" % (
             a.limit, a.budget, "FAIL (--strict)" if a.strict else "reported only, see --strict"))
