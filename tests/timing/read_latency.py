@@ -14,6 +14,8 @@ registers ($Cn04, $Cn05, $Cn08, $Cn0D), whose reads work out the count and catch
 that falls in their own cycle.
 In a data port build (A2PICOMB_DATAPORT) it then does the same for the data port's reads: the $C0nE
 byte stream, the $C800 window, the $Cn10 ID and the $C0n2/$C0nA status registers.
+A build with A2PICOMB_DMA_WINDOW answers $C800-$CBFF by DMA, not Core 1: there it checks that Core 1
+answers no $C800 read and measures the window row at $CC00, which Core 1 still serves.
 
 Cycles are estimated from the instructions executed, with a simple Cortex-M33 model (see COST):
 the same model for every build, so builds compare fairly; absolute numbers are estimates.
@@ -317,6 +319,10 @@ BASELINE = {
     "$Cn04 T1C-L": 92, "$Cn05 T1C-H": 89, "$Cn08 T2C-L": 78, "$Cn0D IFR": 96,
     "$C0nE stream byte": 70, "$C800 window": 72, "$Cn10 ID": 70, "$C0n2 block ready": 73,
     "$C0nA upload status": 70,
+    # A2PICOMB_DMA_WINDOW: $C800-$CBFF is DMA's; Core 1 still answers $CC00-$CFFE (the same block,
+    # which players don't read), 6 cycles slower than the window above for its board check
+    # (dpw_core1_mask: Core 1 serves the whole window again on a Lite without the radio).
+    "$CC00 window (Core 1)": 78,
 }
 
 TIMER_READS = [
@@ -386,7 +392,7 @@ def main():
             b.restore()
             set_state(b, off, st)
             for sym, val in pokes.items():
-                b.uc.mem_write(b.sym[sym][0], bytes([val]))
+                b.uc.mem_write(b.sym[sym][0], val.to_bytes(b.sym[sym][1] or 1, "little"))
             b.read_word = word
             b.arrive_at = d
             b.run(b.uc.reg_read(UC_ARM_REG_PC), 20000)
@@ -414,12 +420,27 @@ def main():
         print("  data port reads: worst with no timer due, then with any timer due (the same --limit),")
         print("  and against the slowest Mockingboard read above (%d, reported only):" % via_worst)
         for name, word, pokes in DP_READS:
+            label = name
+            if name == "$C800 window" and "dpw_init" in b.sym:
+                # A2PICOMB_DMA_WINDOW: DMA answers $C800-$CBFF, so Core 1 must push nothing for it,
+                # and still answers $CC00-$CFFE (the same block), which is what is measured here.
+                pokes = dict(pokes, dpw_core1_mask=0x400)
+                b.restore()
+                for sym, val in pokes.items():
+                    b.uc.mem_write(b.sym[sym][0], val.to_bytes(b.sym[sym][1] or 1, "little"))
+                b.read_word, b.arrive_at = word, 0
+                b.run(b.uc.reg_read(UC_ARM_REG_PC), 2000)
+                b.read_word = READ_WORD
+                if b.pushed is not None:
+                    print("  %-30s FAIL: Core 1 answered a read that DMA answers" % "$C800 (DMA window)")
+                    dp_fail = True
+                word, label = 0xC00 | RW_BIT, "$CC00 window (Core 1)"
             per_state = [worst_read(word, st, pokes) for st in STATES]
             plain, worst = per_state[0], max(per_state)
-            bad = too_slow(name, worst)
+            bad = too_slow(label, worst)
             dp_fail |= bad
             print("  %-30s %4d cycles with no timer due, %4d worst (%+d), %+d vs the Mockingboard read  %s" % (
-                name, plain, worst, worst - plain, worst - via_worst, "FAIL" if bad else "ok"))
+                label, plain, worst, worst - plain, worst - via_worst, "FAIL" if bad else "ok"))
         if dp_fail:
             print("result: FAIL: a data port read takes more than %d cycles, or %d more than its baseline" % (a.limit, a.slack))
     fail = extra_fail or timer_fail or dp_fail or (a.strict and over)

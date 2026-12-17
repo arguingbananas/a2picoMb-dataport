@@ -26,7 +26,13 @@ int main(void) {
     stdio_init_all();
 
     phi0_counter_init();          // before a2pico_init(): board() starts the VIA timers from it
+#if A2PICOMB_DMA_WINDOW
+    dpw_init();                   // before a2pico_init(): its reset handler restarts the window
+#endif
     a2pico_init(board);
+#if A2PICOMB_DMA_WINDOW
+    dpw_check_board();
+#endif
 
     #if A2PICOMB_DATAPORT
     printf("\n\nA2Pico Mockingboard + data port\n\n");

@@ -36,6 +36,9 @@
 #include <stdint.h>
 #include <a2pico.h>
 #include <hardware/sync.h>
+#if A2PICOMB_DMA_WINDOW
+#include "dp_window.h"
+#endif
 
 #define DP_BLOCK 1024                       // $C800-$CBFF: clear of $CFFF, which releases the window
 #define DP_RING_BLOCKS 64                   // 64 KB of RAM: 8 frames ahead
@@ -64,8 +67,23 @@ static __always_inline bool dp_ready(void) {
     return dp_nframes && dp_ring_ack == dp_ring_req && dp_rd < dp_ring_wr;
 }
 
-// $C800-$CFFE read (addr = A0-A11)
+// Core 1, after anything that can change dp_active or dp_cur: tell the DMA window which block to show
+// (the ring is 1 KB aligned, so a block's address >> 10 is its base), or that the window isn't ours.
+static __always_inline void dp_window_sync(void) {
+#if A2PICOMB_DMA_WINDOW
+    dpw_set(dp_active ? (uint32_t)dp_cur >> 10 : 0);
+#endif
+}
+
+// $C800-$CFFE read (addr = A0-A11). With the DMA window, $C800-$CBFF is answered by DMA, and
+// Core 1 must not answer it as well (a second byte would be driven on a later select); on a board
+// without ENBL (dpw_check_board) Core 1 answers the whole window again.
 static __always_inline void dp_window_read(uint32_t addr) {
+#if A2PICOMB_DMA_WINDOW
+    if (!(addr & dpw_core1_mask)) {         // $C800-$CBFF, unless this board has no ENBL
+        return;
+    }
+#endif
     if (dp_active) {
         a2pico_putdata(dp_cur[addr & (DP_BLOCK - 1)]);
     }
@@ -79,6 +97,7 @@ static __always_inline void dp_id_access(uint32_t offset, bool read) {
         a2pico_getdata();
     }
     dp_active = true;
+    dp_window_sync();
 }
 
 // $C0n0-$C0nF read. $C0nE first: it is the hot path of a player that decodes on the Apple II.

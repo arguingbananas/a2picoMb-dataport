@@ -77,7 +77,10 @@ Then:
     cmake --build build             # -> build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
     make -C tests/host              # host unit tests, a few seconds
 
-Leave out `-DA2PICOMB_DATAPORT=ON` for upstream's plain USB-DEV firmware, or use
+Add `-DA2PICOMB_DMA_WINDOW=ON` to have the data port's `$C800-$CBFF` window answered by DMA instead
+of Core 1 (`a2picoMb-USB-DEV-DPW_<VERSION>.uf2`; `docs/design/dma-read-table.md`). It needs ENBL (the
+A2Pico2 and the Lite W); on a Lite without the radio the firmware serves the window from Core 1 as
+usual. Leave out `-DA2PICOMB_DATAPORT=ON` for upstream's plain USB-DEV firmware, or use
 `-DA2PICOMB_AUDIO_BACKEND=BTSTACK` for the Bluetooth one (without the data port). `tests/README.md`
 describes all the tests.
 
@@ -141,7 +144,8 @@ MIT, like a2picoMb (see `LICENSE`, which keeps a2picoMb's copyright lines). Buil
   that SDK provides them (BTstack is used by the Bluetooth variant only; see its own license);
 - [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport) (MIT), the data port.
 
-The hardware PHI0 cycle counter (a PIO state machine with a DMA mirror) is an idea from
+The hardware PHI0 cycle counter (a PIO state machine with a DMA mirror) and the DMA window (a PIO state
+machine that hands each read's address to a DMA chain) are ideas from
 [mockingboard-pico](https://github.com/kue-m/mockingboard-pico) by kue-m (MIT); the code here is a new
 implementation for the A2Pico2.
 

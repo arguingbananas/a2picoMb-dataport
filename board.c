@@ -56,6 +56,7 @@ static __always_inline uint32_t mb_getaddr(void) {
       a2pico_irq(irq_level);
 #if A2PICOMB_DATAPORT
       dp_active = false;
+      dp_window_sync();
 #endif
       continue;
     }
@@ -71,7 +72,13 @@ static void __time_critical_func(handler)(bool asserted) {
 #if A2PICOMB_DATAPORT
     dp_active = false;
 #endif
+#if A2PICOMB_DMA_WINDOW
+    dpw_reset(true);
+#endif
   } else {
+#if A2PICOMB_DMA_WINDOW
+    dpw_reset(false);
+#endif
     reset = true;
   }
 }
@@ -125,6 +132,13 @@ void __time_critical_func(board)(void) {
           a2pico_putdata((phi0_snap >> (8 * (offset & 3))) & 0xFF);
           continue;
         }
+#if A2PICOMB_DMA_WINDOW
+        // $Cn94 write: hold DMA window reads back by that many PIO clocks (dpw_test_delay)
+        if (!read && offset == 0x94) {
+          dpw_test_delay(a2pico_getdata() & 0xFF);
+          continue;
+        }
+#endif
 #endif
         // Unmapped ($Cn10-$Cn3F, $Cn90-$CFFE)
         if (!read) {
@@ -170,6 +184,7 @@ void __time_critical_func(board)(void) {
             dp_window_read(a);
           } else {
             dp_active = false;
+            dp_window_sync();
           }
         } else {                          // $C0n0-$C0nF: the registers
           dp_devsel_read(a & 0xF);
@@ -181,6 +196,7 @@ void __time_critical_func(board)(void) {
         } else if (a == 0x0FFF) {
           dp_active = false;
         }
+        dp_window_sync();                 // $C0n0, $C0n1 and $C0n9 move the window; $CFFF drops it
       }
     }
 #else

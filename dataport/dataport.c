@@ -25,7 +25,7 @@ void DP_TEST_HOOK(int where);
 #define HOOK(where) ((void)0)
 #endif
 
-uint8_t dp_ring[DP_RING_BLOCKS][DP_BLOCK] __attribute__((aligned(4)));
+uint8_t dp_ring[DP_RING_BLOCKS][DP_BLOCK] __attribute__((aligned(DP_BLOCK)));   // DP_BLOCK: the DMA window
 uint8_t dp_clipbuf[DP_CLIP_MAX] __attribute__((aligned(4)));
 volatile uint32_t dp_ring_wr;     // blocks Core 0 has filled since the last restart (Core 0 writes)
 volatile uint32_t dp_ring_ack;    // the restart request Core 0 has acted on (Core 0 writes)

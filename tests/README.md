@@ -64,6 +64,9 @@ prints the worst cases instruction by instruction.
 In a data port build it also measures the data port's reads (the `$C0nE` stream, the `$C800`
 window, the `$Cn10` ID, `$C0n2` and `$C0nA`) under every timer situation, with the same limit,
 and reports how each compares with the slowest Mockingboard read.
+In a build with `A2PICOMB_DMA_WINDOW` the `$C800-$CBFF` window is answered by DMA, not Core 1: the
+test checks that Core 1 answers no `$C800` read, and measures the window row at `$CC00`, which Core 1
+still serves (`dpwindow_check.py` measures the DMA path on the Apple II).
 
 Worst cases by this model, release 2026-12-11-dp2 (per-cycle tick) and with the cycle counter:
 
@@ -106,6 +109,22 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
   two writes come in back-to-back cycles, so the card must time the second by its own cycle (368
   samples in all): 20 runs exact on the USB data port and Bluetooth builds. One more sample checks
   that a T1L-H write doesn't re-arm a one-shot T1 that has fired (IFR6 stays clear).
+- **`dpwindow.s` + `dpwindow_check.py`**: does the `$C800` window show the clip, and does the card
+  let go of `$C800`? The card must hold a version 1 clip (`dpload.py`). The 6502 rewinds the clip,
+  steps over the blank opening (the first run of 8 blocks that each differ from the one before;
+  `--skip`), copies 8 window blocks to RAM (moving on with `$C0n0` and waiting for each), then
+  releases the window, selects the Super Serial Card in slot 2 and copies its ROM from `$C800`; the
+  host compares the blocks with the clip and the ROM with a dump of 341-0065 (two cards driving the
+  bus would show there). It also reads one byte in the instruction straight after each `$C0n0`,
+  after a claim and after selecting the SSC (the earliest the 6502 can), at an offset where the old
+  block differs, so a window base or release that came late would show; and it checks that no move
+  was an underrun. In a build with `-DA2PICOMB_DMA_WINDOW=ON -DA2PICOMB_PHI0_TESTREGS=ON`, `--delays` holds
+  every DMA window read back by that many PIO clocks (a write to `$Cn94`), to measure the margin the
+  DMA path leaves. 14 Dec 2026: exact up to 58 extra clocks (290 ns), wrong from 62, so the DMA
+  path answers about 290 ns before the Apple II takes the byte, whatever Core 1 is doing; the SSC
+  ROM read right in every run. 16 Dec: the same edge on blocks 26-33 (the 14 Dec runs used the clip's
+  first, blank, frame), and every straight-after read right up to 58. The delay stays set until the
+  next write or restart; the script sets it back to 0 after a sweep, also when one fails.
 - **`phi0test.s` + `phi0_check.py`**: is the hardware PHI0 cycle counter exact? Needs a build with
   `-DA2PICOMB_PHI0_TESTREGS=ON` (the Apple II reads the count at `$Cn90-$Cn93`). The 6502 reads it
   around loops of known length; the differences must match the 6502's own cycle count exactly.
