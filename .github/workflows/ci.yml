@@ -50,6 +50,7 @@ jobs:
           - { name: USB_DEVICE, backend: USB_DEVICE, dataport: "OFF" }
           - { name: BTSTACK, backend: BTSTACK, dataport: "OFF" }
           - { name: USB_DEVICE-DATAPORT, backend: USB_DEVICE, dataport: "ON" }
+          - { name: USB_DEVICE-DATAPORT-DMA_WINDOW, backend: USB_DEVICE, dataport: "ON", dma_window: "ON" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -71,7 +72,7 @@ jobs:
           PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
           CFLAGS: -Wall -Wextra -Wno-unused-parameter   # added to the SDK's flags (CMAKE_C_FLAGS would replace them)
         run: |
-          cmake -B build -DA2PICOMB_AUDIO_BACKEND=${{ matrix.backend }} -DA2PICOMB_DATAPORT=${{ matrix.dataport }} -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DA2PICOMB_AUDIO_BACKEND=${{ matrix.backend }} -DA2PICOMB_DATAPORT=${{ matrix.dataport }} -DA2PICOMB_DMA_WINDOW=${{ matrix.dma_window || 'OFF' }} -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j "$(nproc)" 2>&1 | tee build.log
           test "${PIPESTATUS[0]}" -eq 0
       - name: No new compiler warnings

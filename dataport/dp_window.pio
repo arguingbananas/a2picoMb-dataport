@@ -1,0 +1,52 @@
+;
+; Copyright (c) 2026 a2picoMb
+;
+; SPDX-License-Identifier: MIT
+;
+; The data port's $C800 window served by DMA (docs/design/dma-read-table.md, phase 1). The idea of
+; a state machine that pushes "table base | address" for a DMA chain to answer from is from
+; kue-m/mockingboard-pico (MIT); this program is new.
+;
+; On every select (ENBL falling) this state machine looks at the access. For a read of $C800-$CBFF
+; (A11:A10 = 10) while X holds a base, it pushes (X << 10) | A0-A9 (A0-A9 as sampled at the select): the address of the byte in the
+; ring. A DMA channel writes that to a second channel's read-address trigger, and the second
+; channel copies the byte into the a2pico library's read state machine (pio0), which drives it.
+;
+; X is the window's base (the current block's address >> 10), or 0 while the window isn't this
+; card's. Core 1 sends a new base through the TX FIFO; the state machine takes the newest one on
+; every select (pull noblock from an empty FIFO copies X, so the loop leaves X as it is).
+;
+; Pins: in_base GPIO 2 (A0-A11), jmp pin GPIO 22 (R/W, high = read), ENBL GPIO 26.
+
+.program dp_window
+
+.wrap_target
+top:
+    wait 1 gpio 26              ; ENBL high: between selects
+    wait 0 gpio 26              ; ENBL falls: a select
+    jmp pin is_read
+skip:
+    mov isr, null               ; drop the address sampled below
+take:                           ; not a window read: take the newest base, then wait again
+    pull noblock
+    mov x, osr
+    mov y, status               ; all ones once the TX FIFO is empty
+    jmp !y take
+.wrap
+
+public is_read:                 ; both samples are taken here, at the select
+    in pins, 10                 ; A0-A9 (shifting right: they end up below the base)
+    mov osr, pins               ; A0-A11
+    out null, 10
+    out y, 1                    ; A10
+    jmp y-- skip                ; A10 = 1: $C400-$C7FF or $CC00-$CFFF
+    out y, 1                    ; A11
+    jmp !y skip                 ; A11 = 0: $C000-$C3FF
+take_r:                         ; $C800-$CBFF: take the newest base
+    pull noblock
+    mov x, osr
+    mov y, status
+    jmp !y take_r
+    jmp !x skip                 ; the window isn't this card's
+    in x, 22                    ; autopush: (base << 10) | A0-A9
+    jmp top
