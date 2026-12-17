@@ -133,20 +133,22 @@ and a version 1 clip (`hello_gulls.a2pc`):
   the old block differs: exact in every run, with the same 58/62 margin edge (open question 4: the
   base reaches the state machine in time, even for the earliest read the 6502 can make). The release check (the SSC's ROM at `$C800` after
   `$CFFF`) read right in every run, including the runs where the window itself was made too late.
-- **Players.** v1 music video (`dpplaymv`, card decodes, window): 319 frames, 9.92 fps, 0 late,
-  last frame exact, the same as release dp2. v2 (`mvplay`, stream): 319 frames, 0 late, last frame
-  exact.
+- **Players.** v1 music video (`dpplaymv`, card decodes, window): 319 frames, 9.92 fps, last frame
+  exact, the same as release dp2 (this player doesn't count late frames). v2 (`mvplay`, stream):
+  319 frames, 0 late, last frame exact.
 - **The rest.** mbtone ALL MATCH, viatimer 369 samples exact, phi0_check, ay_samples 99.3%, ping
   10/10. `read_latency.py`: the other reads unchanged.
-- **Ctrl-Reset** (16 Dec), pressed 22 seconds into `dpplaymv`, which holds the window while it plays:
-  the II+ went to Applesoft as usual. The first reads after the receiver was rebooted, with nothing
-  having claimed the window again, found the SSC's ROM at `$C800` (5 of 5); the window check (5
-  runs), mbtone and a full play were right after that. The II+'s reset routine reads `$CFFF`
-  itself, so this shows that the window is given up after a reset, not that the card's own reset
-  path did it. An earlier press during the v2 player was also clean, but that player reads the
-  `$C0nE` stream and never claims the window.
-- **Soak** (16 Dec, 10 minutes each): 12 rounds of `dpplaymv` (window), each followed by the release
-  check: 319 frames, 0 late and the last frame exact every time. Before that, 11 rounds of the v2
+- **Ctrl-Reset** (16 Dec), pressed 22 seconds into `dpplaymv`, which holds the window while it
+  plays: the II+ went to Applesoft as usual. The first reads after the receiver was rebooted, with
+  nothing having claimed the window again, found the SSC's ROM at `$C800` (5 of 5); the window
+  check (5 runs), mbtone and a full play were right after that. The II+'s reset routine reads
+  `$CFFF` itself, so this shows that the window is given up after a reset, not that the card's own
+  reset path did it. (`tests/pio/test_pio.py` does show that, in simulation: the card's reset path
+  alone gives the window up, whichever instruction of Core 1's the reset comes before.) An earlier
+  press during the v2 player was also clean, but that player reads the `$C0nE` stream and never
+  claims the window.
+- **Soak** (16 Dec, 10 minutes each): 12 rounds of `dpplaymv` (window), each followed by the
+  release check: 319 frames and the last frame exact every time. Before that, 11 rounds of the v2
   music video (stream, not the window) with uploads, soundtrack, mbtone and ping, all clean.
 
 Open question 2 (both state machines sample the same address) holds: every block read exact.

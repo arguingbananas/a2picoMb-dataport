@@ -85,6 +85,33 @@ The "T1 a period overdue" state (latch 2, Core 1 more than a period behind) take
 the T1 count; two or more periods behind also needs a division (about 10 cycles more), which only
 a latch of a few cycles or a stall of Core 1 can cause, and isn't measured.
 
+### The PIO programs and DMA, simulated: `tests/pio/test_pio.py`
+
+```
+pip install -r tests/timing/requirements.txt
+python3 tests/pio/test_pio.py build/a2picoMb-USB-DEV_<version>.elf
+```
+
+Tests this repository's own PIO programs (the PHI0 cycle counter and, in a build with
+`A2PICOMB_DMA_WINDOW`, the `$C800` window) with no card. It loads the **built ELF** into Unicorn, runs
+the firmware's own setup and Core 1's bus loop, and connects the state machines and DMA channels they
+configure to a small simulator (`piosim.py`) with an Apple II making bus accesses on the pins. So it
+tests the programs, pins and settings that ship, not a copy.
+
+- **PHI0 counter:** counts every cycle once, also when PHI0 rings on both edges.
+- **Window:** every byte of a block, every block of the ring, the first read after a move to the next
+  block, nothing driven outside `$C800-$CBFF` or on writes, and `$CFFF` giving the window up.
+- **`/RESET`:** a pulse before every single instruction of Core 1's handling of each access that moves
+  the window; `$C800` must never be answered afterwards. This is the race that can't be set off on an
+  Apple II: with `dpw_set`'s two writes in the other order, it fails.
+- **A board without ENBL:** Core 1 alone answers the window.
+
+It takes about a minute in a DMA window build and a second or two in the others. It can't show
+electrical timing (the DMA's latency in it is nominal; `dpwindow_check.py` measures the margin),
+the a2pico library's state machines, or anything that needs Core 1 and the PIO to run in the same
+instant: the state machines stand still while Core 1's code runs. A PIO or DMA feature the
+simulator doesn't know raises an error rather than passing.
+
 ## 3. On a real Apple II: `tests/hardware`
 
 6502 programs, run through an [a2kit](https://github.com/arguingbananas/a2kit) receiver over a

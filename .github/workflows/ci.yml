@@ -85,6 +85,10 @@ jobs:
         run: |
           pip install -r tests/timing/requirements.txt
           for elf in build/*.elf; do python tests/timing/read_latency.py "$elf"; done
+      - name: PIO programs and DMA, simulated
+        run: |
+          pip install -r tests/timing/requirements.txt
+          for elf in build/*.elf; do python tests/pio/test_pio.py "$elf"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: firmware-${{ matrix.name }}
