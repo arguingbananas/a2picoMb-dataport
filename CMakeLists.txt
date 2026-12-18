@@ -39,15 +39,14 @@ set_property(CACHE A2PICOMB_AUDIO_BACKEND PROPERTY STRINGS BTSTACK USB_DEVICE AL
 option(A2PICOMB_DATAPORT "Add the data port to the USB_DEVICE firmware (a2picoMb-USB-DEV-DP_<VERSION>.uf2)" OFF)
 
 # The data port's $C800 window served by DMA instead of Core 1 (docs/design/dma-read-table.md).
-option(A2PICOMB_DMA_WINDOW "Serve the data port's $C800-$CBFF window by DMA (needs A2PICOMB_DATAPORT; a2picoMb-USB-DEV-DPW_<VERSION>.uf2; on a Lite without the radio Core 1 serves it)" OFF)
+# On by default in data port builds; -DA2PICOMB_DMA_WINDOW=OFF builds a2picoMb-USB-DEV-DP-NODMA_<VERSION>.uf2,
+# where Core 1 serves the whole window as before. Ignored in builds without the data port.
+option(A2PICOMB_DMA_WINDOW "Serve the data port's $C800-$CBFF window by DMA (data port builds; on a Lite without the radio Core 1 serves it)" ON)
 
 # Test registers: the Apple II reads the PHI0 cycle counter at $Cn90-$Cn93 (tests/hardware/phi0test.s).
 option(A2PICOMB_PHI0_TESTREGS "Let the Apple II read the PHI0 cycle counter at $Cn90-$Cn93 (for tests)" OFF)
 option(USB_DEV_SELFTEST "Build standalone USB Audio Device self-test firmware (a2picoMb-USB-DEV-TEST_<VERSION>.uf2)" ON)
 
-if (A2PICOMB_DMA_WINDOW AND NOT (A2PICOMB_DATAPORT AND A2PICOMB_AUDIO_BACKEND MATCHES "^(USB_DEVICE|ALL)$"))
-    message(FATAL_ERROR "A2PICOMB_DMA_WINDOW needs A2PICOMB_DATAPORT=ON and A2PICOMB_AUDIO_BACKEND=USB_DEVICE or ALL")
-endif ()
 if (NOT A2PICOMB_AUDIO_BACKEND MATCHES "^(BTSTACK|USB_DEVICE|ALL)$")
     message(FATAL_ERROR "Unsupported A2PICOMB_AUDIO_BACKEND='${A2PICOMB_AUDIO_BACKEND}'. Expected BTSTACK, USB_DEVICE, or ALL.")
 endif ()
@@ -165,9 +164,9 @@ endif ()
 # USB Audio Device firmware (a2picoMb-USB-DEV_<VERSION>.uf2)
 if (A2PICOMB_AUDIO_BACKEND STREQUAL "USB_DEVICE" OR A2PICOMB_AUDIO_BACKEND STREQUAL "ALL")
     if (A2PICOMB_DATAPORT AND A2PICOMB_DMA_WINDOW)
-        set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV-DPW_${VERSION}")
-    elseif (A2PICOMB_DATAPORT)
         set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV-DP_${VERSION}")
+    elseif (A2PICOMB_DATAPORT)
+        set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV-DP-NODMA_${VERSION}")
     else ()
         set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV_${VERSION}")
     endif ()

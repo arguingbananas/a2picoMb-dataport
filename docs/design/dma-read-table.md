@@ -1,8 +1,9 @@
 # Design note: serving bus reads by DMA, without Core 1
 
 Status: phase 1 built 14 Dec 2026 as the build option `A2PICOMB_DMA_WINDOW` (`dataport/dp_window.*`)
-and tested on a II+; see [Results](#results-phase-1-14-dec-2026). Written 13 Dec 2026 against main
-e55409b.
+and tested on a II+; see [Results](#results-phase-1-14-dec-2026). On by default in data port builds
+since 17 Dec 2026, after an overnight soak on the II+ (531 of 531 `dpplaymv` plays clean). Written
+13 Dec 2026 against main e55409b.
 
 ## The idea (from kue-m/mockingboard-pico, MIT)
 
@@ -150,6 +151,11 @@ and a version 1 clip (`hello_gulls.a2pc`):
 - **Soak** (16 Dec, 10 minutes each): 12 rounds of `dpplaymv` (window), each followed by the
   release check: 319 frames and the last frame exact every time. Before that, 11 rounds of the v2
   music video (stream, not the window) with uploads, soundtrack, mbtone and ping, all clean.
+- **Overnight soak** (16-17 Dec, 9 hours, active cooling, cover off): 531 rounds of `dpplaymv`,
+  each with the release check, and every 10th with an upload, the window check and mbtone. All 531
+  clean: 319 frames, the last frame exact, all 102 soundtrack notes, and the music 30.93-30.96 s
+  long (so no play more than one frame late). The sound was recorded straight from the card with
+  `arecord`: PipeWire's capture dropped a few ms every 5 s that evening, which looked like a fault.
 
 Open question 2 (both state machines sample the same address) holds: every block read exact.
 Open question 3 (the A2Pico2 Lite without the radio): it has no ENBL, so after `a2pico_init()`
