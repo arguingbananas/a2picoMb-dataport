@@ -75,7 +75,7 @@ Then:
     export PICO_SDK_PATH=~/pico-sdk
     cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DCMAKE_BUILD_TYPE=Release
     cmake --build build             # -> build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
-    make -C tests/host              # host unit tests, a few seconds
+    make -C tests/host              # host unit tests and the replay test, a few seconds
 
 The data port's `$C800-$CBFF` window is answered by DMA instead of Core 1
 (`docs/design/dma-read-table.md`). That needs ENBL (the A2Pico2 and the Lite W); on a Lite without

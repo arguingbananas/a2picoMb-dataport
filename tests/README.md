@@ -28,6 +28,46 @@ DMA mirrors the count into RAM), and the timers are worked out from it rather th
 Failures fail the run. Documented differences from the 6522 datasheet would be listed as
 `KNOWN DIFFERENCE` without failing; there are none now.
 
+### Replay: recorded music against known good output: `tests/host/test_replay.c`
+
+Run by `make -C tests/host` with the others. Recorded Mockingboard music goes through the firmware's
+own sound code, and the audio must come out exactly as the known good result says, so a change that
+subtly alters how real tunes sound (a register mask, the envelope, noise, the timing of writes) fails
+even where every unit test still passes.
+
+- **The recordings** (`tests/replay/*.mbw`): AY register writes with the 6502 cycle each was made in,
+  made by `tests/replay/make_recordings.py` (all original): `tune`, a tune written note by note on
+  both chips (13.5 s); `groove`, a 60 Hz frame player as most Mockingboard music uses, with vibrato, a
+  hardware-envelope bass in four shapes, noise drums with one-shot envelopes, a sweep through every
+  noise period and a kick drum down to tone period `$800` (8 s); `samples`, sample playback through
+  the volume registers every 128 cycles, with an AY reset in the middle (1.8 s).
+- **The replay** makes the Apple II's bus writes for each (the six VIA stores of the Mockingboard
+  protocol), hands them to `mb_core_bus_write()` at their cycle and time, and renders the sound with
+  `mb_core_produce_pcm()`: the VIA, the AY protocol, the timed write queue and its timeline,
+  `ay_audio.c` and ayumi, with only the USB resampler and Bluetooth's SBC encoder left out. Each
+  recording is rendered three ways: `usb` (a 64-sample block every 1.45 ms), `usb-jitter` (blocks up to
+  0.8 ms late, and a 30 ms stall with a catch-up burst every 300 blocks) and `bt` (seven 128-sample
+  frames begun together every 20.3 ms, up to 2 ms late).
+- **Known good** (`tests/replay/golden/`): for each recording and schedule, a CRC-32 of the whole
+  44.1 kHz output and, every 4,096 samples (93 ms), a CRC-32 and each channel's RMS level. A
+  difference fails, and the test says where the output first differs and how much the level changed;
+  `tests/host/test_replay --wav DIR tests/replay` writes the output to listen to. A result that is
+  mostly silent fails too, and is never written as known good.
+- **A change meant to change the sound** (a synthesis fix, say) writes new known good files with
+  `tests/host/test_replay --update tests/replay`, says why in its commit, and checks them on the card
+  with `replay_check.py` (section 3).
+
+The output is compared bit for bit, so the replay is built with `-ffp-contract=off` (no fused
+multiply-adds). It is exact with GCC on x86-64 (CI), at `-O1` to `-O3` and under the sanitizers;
+another compiler or CPU may differ in the last bit of a sample here and there, and would fail.
+
+How well it catches what it is for, 17 Dec 2026: ten small faults put into `mb_core` and `ay_audio.c`
+one at a time (a sample's length on the write timeline off by 1/256 us, the render margin 2.5 ms
+instead of 2, the timeline's slew 1/16 instead of 1/32, the noise period cut to 4 bits, envelope
+shape `$C` played as `$8`, a rewrite of R13 with the same shape ignored, the AY reset through ORB
+lost, the register latch cut to 3 bits, the volume to its top 3 bits, the tone period to 11 bits): every one
+failed, each in the recordings that use what it breaks.
+
 ## 2. Core 1 read latency: `tests/timing/read_latency.py`
 
 ```
@@ -156,6 +196,19 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
   `-DA2PICOMB_PHI0_TESTREGS=ON` (the Apple II reads the count at `$Cn90-$Cn93`). The 6502 reads it
   around loops of known length; the differences must match the 6502's own cycle count exactly.
 
+- **`replay.s` + `replay_check.py`**: does the card play the replay test's recordings the way its
+  known good output says? The runner turns a recording (`tune`, `groove`; `samples` doesn't fit in
+  memory this way) into a table of waits and writes that `replay.s` plays, each write within a few
+  cycles of its recorded time on the Apple II's clock (the timing is checked cycle for cycle in py65
+  with `--simulate`), records the card's USB audio, and compares it with `test_replay --wav`'s `usb`
+  output: on each channel the level every 50 ms may differ by 6.5% on average (`--max-level`) and the
+  third-octave spectrogram must correlate at least 0.95 (`--min-spec`). They can't match exactly: the
+  AY's tone and noise generators run at a phase of their own on each, so two tones on one chip beat a
+  little differently. 17 Dec 2026, II+, firmware with the DMA window: twice, level differences 0.4-0.8%
+  (tune left), 5.4-5.5% (tune right, a bass and an arpeggio beating), 2.6% and 1.7% (groove),
+  spectrograms 0.965-0.998, overall level card/host 0.99-1.01. A right channel 20 ms late gives 9-15%,
+  or a spectrogram of 0.70 for the groove; a note in eight at half level gives 7-9%.
+
 Code run through the a2kit receiver must return with carry clear (`CLC`, `RTS`); with carry set
 the receiver drops to the Monitor.
 
@@ -248,7 +301,9 @@ These are a2picoMb-dataport's, not upstream a2picoMb's.
   ID, uploads (checked OK, damaged, too big), the `$C0nE` stream and its rewind, the `$C800`
   window serving every frame, underruns, and a new upload begun at the moments Core 0 publishes
   its verdict on the last one (`DP_TEST_HOOK`), which must not be lost.
-- **Sanitizers:** CI also runs both host suites under AddressSanitizer and
+- **`tests/host/test_replay.c`** (also run by `make -C tests/host`): recorded music through the sound
+  code against known good output; see the replay section under 1.
+- **Sanitizers:** CI also runs the host suites under AddressSanitizer and
   UndefinedBehaviorSanitizer:
   `make -C tests/host clean && make -C tests/host CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=all"`.
 - **Compiler warnings:** CI builds every firmware variant with `CFLAGS="-Wall -Wextra

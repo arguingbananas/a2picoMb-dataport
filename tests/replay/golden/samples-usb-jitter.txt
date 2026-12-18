@@ -1,0 +1,23 @@
+# Known good output of tests/host/test_replay.c: samples.mbw on the "usb-jitter" schedule.
+# Regenerate with test_replay --update only for a change meant to change the sound.
+# samples 75008 crc f6d328d3
+# ms crc32 rms_left rms_right, every 4096 samples (44.1 kHz stereo, 16-bit)
+0.0 3b92f9f9 3829 6015
+92.9 6a3f869f 813 5828
+185.8 cdf78e33 0 5803
+278.6 d7b5c2a6 0 5860
+371.5 f5f800a1 2396 5254
+464.4 a744eda9 729 5906
+557.3 baeae7e7 0 5791
+650.2 ef745cbf 0 5775
+743.0 719f9a00 3078 6130
+835.9 f2018c19 1980 4925
+928.8 eac12626 255 5745
+1021.7 92e2689b 0 5735
+1114.6 9bde0391 1231 5742
+1207.4 a2bfcd2a 2117 5726
+1300.3 474c65f4 27 4683
+1393.2 f038b4e4 0 5742
+1486.1 d44598b9 0 5663
+1579.0 c07a8e32 1761 3388
+1671.8 50bd7f8b 70 2

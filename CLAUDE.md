@@ -19,7 +19,7 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
 
     cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DCMAKE_BUILD_TYPE=Release
     cmake --build build                     # build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
-    make -C tests/host                      # smoke + unit tests (mb_core and data port), seconds
+    make -C tests/host                      # smoke + unit tests (mb_core, data port) + replay, seconds
     python3 tests/timing/read_latency.py build/<variant>.elf   # Core 1 read deadline, per build
     rm -rf build-warn && CFLAGS="-Wall -Wextra -Wno-unused-parameter" cmake -B build-warn ... \
       && cmake --build build-warn 2>&1 | tee build.log   # a fresh dir: CMake reads CFLAGS only once

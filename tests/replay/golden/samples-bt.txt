@@ -1,0 +1,23 @@
+# Known good output of tests/host/test_replay.c: samples.mbw on the "bt" schedule.
+# Regenerate with test_replay --update only for a change meant to change the sound.
+# samples 75264 crc 969d542a
+# ms crc32 rms_left rms_right, every 4096 samples (44.1 kHz stereo, 16-bit)
+0.0 b19e7ebc 3810 5383
+92.9 2a421c7a 1104 5828
+185.8 25f88a95 0 5808
+278.6 838da113 0 5834
+371.5 37f00ef8 2448 5832
+464.4 52751331 855 5787
+557.3 d94c12db 0 5801
+650.2 2dca27b3 0 5770
+743.0 d6e2a8bc 2402 6106
+835.9 325abfe4 2805 5798
+928.8 a0f071c3 531 5752
+1021.7 5ac301b8 0 5740
+1114.6 5f8be8eb 0 5736
+1207.4 29755264 2444 5684
+1300.3 95e7f573 260 5719
+1393.2 fd2af8f5 0 5712
+1486.1 8a0aad94 0 5692
+1579.0 13d17636 1054 4234
+1671.8 e0cb678b 2304 62
