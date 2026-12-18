@@ -6,12 +6,15 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
-- New build option `A2PICOMB_DMA_WINDOW` (data port builds): reads of the `$C800-$CBFF` window are
-  answered by DMA instead of Core 1. A PIO state machine sees each read and DMA copies the byte from
-  the ring to the bus, so window reads no longer wait for whatever Core 1 is doing; measured on a
-  II+, they are ready about 290 ns before the Apple II takes them. Core 1 only tells the state
-  machine which block the window shows. The idea is from kue-m's mockingboard-pico; see
-  `docs/design/dma-read-table.md`.
+- Data port builds answer reads of the `$C800-$CBFF` window by DMA instead of Core 1 (build option
+  `A2PICOMB_DMA_WINDOW`, on by default; `-DA2PICOMB_DMA_WINDOW=OFF` builds
+  `a2picoMb-USB-DEV-DP-NODMA_<VERSION>.uf2`, where Core 1 serves the window as before). A PIO state
+  machine sees each read and DMA copies the byte from the ring to the bus, so window reads no longer
+  wait for whatever Core 1 is doing; measured on a II+, they are ready about 290 ns before the Apple
+  II takes them. Core 1 only tells the state machine which block the window shows. The idea is from
+  kue-m's mockingboard-pico; see `docs/design/dma-read-table.md`. Tested only on an A2Pico2 Lite W:
+  on the A2Pico2 or a Lite without the radio, if the data port's pictures come out wrong, build with
+  `-DA2PICOMB_DMA_WINDOW=OFF` and please open an issue.
 - The 6522 timers are cycle-exact: the card counts the Apple II's clock in hardware (a PIO state
   machine and DMA, `infra/phi0`) and works each timer out from the count, instead of counting the
   timers down on Core 1 once per cycle. A free-running Timer 1 now times out every latch + 2 cycles,

@@ -77,12 +77,14 @@ Then:
     cmake --build build             # -> build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
     make -C tests/host              # host unit tests, a few seconds
 
-Add `-DA2PICOMB_DMA_WINDOW=ON` to have the data port's `$C800-$CBFF` window answered by DMA instead
-of Core 1 (`a2picoMb-USB-DEV-DPW_<VERSION>.uf2`; `docs/design/dma-read-table.md`). It needs ENBL (the
-A2Pico2 and the Lite W); on a Lite without the radio the firmware serves the window from Core 1 as
-usual. Leave out `-DA2PICOMB_DATAPORT=ON` for upstream's plain USB-DEV firmware, or use
-`-DA2PICOMB_AUDIO_BACKEND=BTSTACK` for the Bluetooth one (without the data port). `tests/README.md`
-describes all the tests.
+The data port's `$C800-$CBFF` window is answered by DMA instead of Core 1
+(`docs/design/dma-read-table.md`). That needs ENBL (the A2Pico2 and the Lite W); on a Lite without
+the radio the firmware serves the window from Core 1 by itself. Add `-DA2PICOMB_DMA_WINDOW=OFF` to
+leave the window to Core 1 on every board (`a2picoMb-USB-DEV-DP-NODMA_<VERSION>.uf2`). The DMA
+window has only been tested on an A2Pico2 Lite W; on other boards, try the NODMA build if pictures
+come out wrong, and please open an issue. Leave out `-DA2PICOMB_DATAPORT=ON` for upstream's plain
+USB-DEV firmware, or use `-DA2PICOMB_AUDIO_BACKEND=BTSTACK` for the Bluetooth one (without the data
+port). `tests/README.md` describes all the tests.
 
 The a2pico library is pinned in `CMakeLists.txt` to a commit with the Lite W warm-restart fix
 ([oliverschmidt/a2pico#4](https://github.com/oliverschmidt/a2pico/pull/4)), so the card keeps

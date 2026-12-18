@@ -145,9 +145,9 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
   bus would show there). It also reads one byte in the instruction straight after each `$C0n0`,
   after a claim and after selecting the SSC (the earliest the 6502 can), at an offset where the old
   block differs, so a window base or release that came late would show; and it checks that no move
-  was an underrun. In a build with `-DA2PICOMB_DMA_WINDOW=ON -DA2PICOMB_PHI0_TESTREGS=ON`, `--delays` holds
-  every DMA window read back by that many PIO clocks (a write to `$Cn94`), to measure the margin the
-  DMA path leaves. 14 Dec 2026: exact up to 58 extra clocks (290 ns), wrong from 62, so the DMA
+  was an underrun. In a data port build with `-DA2PICOMB_PHI0_TESTREGS=ON` (and the DMA window, the
+  default), `--delays` holds every DMA window read back by that many PIO clocks (a write to
+  `$Cn94`), to measure the margin the DMA path leaves. 14 Dec 2026: exact up to 58 extra clocks (290 ns), wrong from 62, so the DMA
   path answers about 290 ns before the Apple II takes the byte, whatever Core 1 is doing; the SSC
   ROM read right in every run. 16 Dec: the same edge on blocks 26-33 (the 14 Dec runs used the clip's
   first, blank, frame), and every straight-after read right up to 58. The delay stays set until the
