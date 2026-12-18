@@ -15,6 +15,11 @@ data port revision. a2picoMb's own changes are in its
   kue-m's mockingboard-pico; see `docs/design/dma-read-table.md`. Tested only on an A2Pico2 Lite W:
   on the A2Pico2 or a Lite without the radio, if the data port's pictures come out wrong, build with
   `-DA2PICOMB_DMA_WINDOW=OFF` and please open an issue.
+- A replay test (`tests/host/test_replay.c`, run with the host tests and in CI): three recordings of
+  Mockingboard music (a tune, a 60 Hz frame player's drums, envelopes and noise, and sample playback)
+  are played through the firmware's own sound code and must come out exactly as known good output
+  does, so a change that subtly alters how real tunes sound fails. `tests/hardware/replay_check.py`
+  plays the same recordings on an Apple II and checks the card's sound against the known good output.
 - The 6522 timers are cycle-exact: the card counts the Apple II's clock in hardware (a PIO state
   machine and DMA, `infra/phi0`) and works each timer out from the count, instead of counting the
   timers down on Core 1 once per cycle. A free-running Timer 1 now times out every latch + 2 cycles,

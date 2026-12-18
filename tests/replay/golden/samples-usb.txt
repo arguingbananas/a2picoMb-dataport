@@ -1,0 +1,23 @@
+# Known good output of tests/host/test_replay.c: samples.mbw on the "usb" schedule.
+# Regenerate with test_replay --update only for a change meant to change the sound.
+# samples 75008 crc e669e4f9
+# ms crc32 rms_left rms_right, every 4096 samples (44.1 kHz stereo, 16-bit)
+0.0 2a80f8f1 3908 5946
+92.9 58211aae 824 5826
+185.8 71c99377 0 5826
+278.6 409e1818 0 5858
+371.5 c82b23c0 2513 5806
+464.4 97531158 571 5801
+557.3 32845c6f 0 5797
+650.2 2553275a 0 5772
+743.0 b513f2f7 3060 6125
+835.9 3d2a72fb 2119 5769
+928.8 c5c1bc06 255 5749
+1021.7 faa3054e 0 5721
+1114.6 6c6fb9d4 1177 5732
+1207.4 68cc5bdf 2156 5725
+1300.3 4af8d6cd 26 5697
+1393.2 84b16245 0 5728
+1486.1 b28865a7 0 5640
+1579.0 a91a0883 1761 3428
+1671.8 401e3f02 96 3
