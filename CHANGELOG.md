@@ -6,6 +6,8 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
+## 2026-12-11-dp3
+
 - Data port builds answer reads of the `$C800-$CBFF` window by DMA instead of Core 1 (build option
   `A2PICOMB_DMA_WINDOW`, on by default; `-DA2PICOMB_DMA_WINDOW=OFF` builds
   `a2picoMb-USB-DEV-DP-NODMA_<VERSION>.uf2`, where Core 1 serves the window as before). A PIO state
