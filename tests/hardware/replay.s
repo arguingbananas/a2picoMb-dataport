@@ -7,7 +7,7 @@
 ; can place every write within a few cycles of its recorded time, except where the recording writes
 ; faster than this player can (113 cycles a write); those catch up at the next pause.
 ; Returns with carry clear (a2kit receiver).
-; Build: make -C tests/hardware SLOT=n (cl65 -t none -C mbtest.cfg -D SLOT=n)
+; Build: make -C tests/hardware SLOT=n (cl65 -t none -C mbtest.cfg --asm-define SLOT=n)
 .ifndef SLOT
 SLOT = 5
 .endif

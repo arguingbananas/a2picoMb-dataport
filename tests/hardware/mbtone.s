@@ -4,7 +4,7 @@
 ;   $6000  tones on: left AY channel A period $91 (440.9 Hz), right AY channel A period $61
 ;          (659.1 Hz) at 1.023 MHz, volume 15; channels B, C and noise off.
 ;   $6003  tones off: both AYs' volumes to 0.
-; Build: cl65 -t none -C mbtest.cfg -D SLOT=5 -o mbtone.bin mbtone.s
+; Build: cl65 -t none -C mbtest.cfg --asm-define SLOT=5 -o mbtone.bin mbtone.s
 
 .ifndef SLOT
 SLOT = 5

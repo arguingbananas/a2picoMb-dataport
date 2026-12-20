@@ -4,6 +4,7 @@ hole byte (MARK, if the shown page has MARK in its holes) in the first 8 cycles 
 top third (lines 0-63) or the vertical blank (lines 192-261), else a picture byte (0 here).
 Also models the two VIAs' AY protocol and checks the AY registers after every flip against mvtrack.
   python3 sim_dpplaymv.py CLIP.bin [FRAMES] [EXTRA]   (needs py65)
+NOCLIP=1: a card with no clip to show, which the player must give up on.
 """
 import os, sys
 from py65.devices.mpu6502 import MPU
@@ -62,7 +63,7 @@ def via_write(a, v):
             ay[chip]["regs"].clear()
 mem.subscribe_to_write(range(0xC500, 0xC600), via_write)
 snaps = []
-mem.subscribe_to_read(range(0xC0D0, 0xC0E0), lambda a: 1 if a == 0xC0D2 else 0)
+mem.subscribe_to_read(range(0xC0D0, 0xC0E0), lambda a: 1 if a == 0xC0D2 and not os.environ.get("NOCLIP") else 0)
 mem.subscribe_to_write(range(0xC0D0, 0xC0E0), lambda a, v: st.__setitem__("block", (st["block"] + 1) % NB) if a == 0xC0D0 else st.__setitem__("block", 0) if a == 0xC0D1 else None)
 mem.subscribe_to_read([0xC054, 0xC055], flip)
 mem.subscribe_to_read([0xC057], floating)
@@ -78,6 +79,10 @@ mem[0x0300] = 0xEA
 mpu.stPush(0x02); mpu.stPush(0xFF)
 while mpu.pc != 0x0300:
     mpu.step()
+if os.environ.get("NOCLIP"):                        # the card never has a block ready: the player must give up
+    ok = mem[0x6406] == 3 and mem[0x6407] == 0xA5 and not mem[0x6400] and not st["active"] and not mpu.p & 1 and not st["flips"]
+    print("no clip on the card: gave up after %.2f s, window released, carry clear, nothing shown: %s" % (mpu.processorCycles / 1.0205e6, ok))
+    sys.exit(not ok)
 fl = st["flips"][1:]                                # (the first $C054 is the setup)
 lines = sorted({(c % FIELD) // LINE for c, _ in fl})
 gaps = sorted({b[0] - a[0] for a, b in zip(fl, fl[1:])})

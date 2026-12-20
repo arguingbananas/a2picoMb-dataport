@@ -27,7 +27,13 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--raw")
     a = ap.parse_args()
-    frames = [f.convert("RGB") for f in ImageSequence.Iterator(Image.open(a.src))]
+    if os.path.isdir(a.src):
+        names = sorted((n for n in os.listdir(a.src) if n.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".gif"))), key=videoconv.natural_key)
+        if not names:
+            sys.exit("%s: no .png/.jpg/.bmp/.gif frames in this folder" % a.src)
+        frames = [Image.open(os.path.join(a.src, n)).convert("RGB") for n in names]
+    else:
+        frames = [f.convert("RGB") for f in ImageSequence.Iterator(Image.open(a.src))]
     raw = bytearray()
     for im in frames:
         g = np.asarray(imgconv.prepare(im, False, False), dtype=np.float64)

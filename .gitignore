@@ -8,6 +8,8 @@ tests/hardware/*.bin
 tests/hardware/*.o
 tools/*.bin
 tools/*.o
+tools/.slot
+tests/hardware/.slot
 *.a2pc
 *.a2pd
 *.mkv

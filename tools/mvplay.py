@@ -1,6 +1,6 @@
 """mvplay.py: play the music video once with dpplayd (the card must hold the .a2pd clip) and check it:
 frames, late frames, vsync give-ups, early stop (the runaway guard), last frame against the raw clip.
-One result line; exit 0 if all 319 frames played with no stop and the last frame exact.
+One result line; exit 0 if every frame played with no stop and the last frame exact.
   (from an a2kit checkout) python3 mvplay.py --clip RAW.bin [--port /dev/ttyS0] [--record OUT.mkv]
 """
 import argparse, os, subprocess, sys, time
@@ -12,10 +12,14 @@ import mvtrack
 ap = argparse.ArgumentParser()
 ap.add_argument("--clip", required=True)
 ap.add_argument("--port", default="/dev/ttyS0")
-ap.add_argument("--frames", type=int, default=319)
+ap.add_argument("--frames", type=int, help="frames to play, from the start (default: the whole clip)")
 ap.add_argument("--record")
 a = ap.parse_args()
 raw = open(os.path.expanduser(a.clip), "rb").read(); nf = len(raw) // 8192
+if a.frames is None:
+    a.frames = nf
+if not 1 <= a.frames <= nf:
+    ap.error("--frames must be 1 to %d, the clip's length (the byte stream doesn't loop cleanly)" % nf)
 rec = None
 if a.record:
     rec = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "v4l2", "-input_format", "yuyv422",

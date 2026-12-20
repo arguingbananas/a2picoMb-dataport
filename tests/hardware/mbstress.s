@@ -6,7 +6,7 @@
 ; Results at $6400 (RES): +0/+1 mismatches (16-bit), +2 first chip (0 left, 1 right, $FF none),
 ; +3 first register (0-13 AY, $10/$11 T1 latch low/high), +4 wrote, +5 read back,
 ; +6 passes done, +7 $A5 when it finished. The host puts the LFSR seed (non-zero) at SEED first.
-; Build: cl65 -t none -C mbtest.cfg -D SLOT=5 -o mbstress.bin mbstress.s
+; Build: cl65 -t none -C mbtest.cfg --asm-define SLOT=5 -o mbstress.bin mbstress.s
 
 .ifndef SLOT
 SLOT = 5
