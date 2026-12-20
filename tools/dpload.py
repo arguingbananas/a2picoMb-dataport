@@ -1,4 +1,4 @@
-"""Upload an a2pc clip to the a2pico-dataport card through the a2kit receiver.
+"""Upload an a2pc clip to the data port card through the a2kit receiver.
 
 Sends dpup.bin to $1000 once; then for each 32 KB of the clip: the chunk to $2000 (the
 receiver's checked packets), and dpup in data mode, which passes it to the card ($C0n8). Then
@@ -43,7 +43,7 @@ def main():
     s.send_blob(open(os.path.join(HERE, "dpup.bin"), "rb").read(), CODE)
     st, n, _ = run(port, 1)
     if st != 1:
-        sys.exit("the card didn't start receiving (status %d: %s); is a2pico-dataport in the slot?" % (st, STATUS.get(st, "?")))
+        sys.exit("the card didn't start receiving (status %d: %s); is a card with the data port firmware (USB-DEV-DP) in the slot?" % (st, STATUS.get(st, "?")))
     for k in range(0, len(blob), CHUNK_MAX):
         part = blob[k:k + CHUNK_MAX]
         s = send.Sender(port, retries=5)

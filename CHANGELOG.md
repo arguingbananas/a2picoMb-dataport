@@ -6,6 +6,10 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
+- The data port's tools, 6502 players, demo maker and clip tests are now in this repository
+  (`tools/`, `demo/`, `tests/clips`), moved from a2pico-dataport with their history; see
+  `tools/README.md`. CI runs the clip tests and assembles the 6502 programs. The firmware is unchanged.
+
 ## 2026-12-11-dp3
 
 - Data port builds answer reads of the `$C800-$CBFF` window by DMA instead of Core 1 (build option

@@ -1,5 +1,5 @@
 // Host test: decode an a2pc clip with clipdec.c and compare every frame with the raw clip.
-//   cc -O2 -I.. -o test_clipdec test_clipdec.c ../clipdec.c && ./test_clipdec CLIP.a2pc RAW.bin
+//   cc -O2 -I../../dataport -o test_clipdec test_clipdec.c ../../dataport/clipdec.c && ./test_clipdec CLIP.a2pc RAW.bin
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

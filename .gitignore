@@ -6,6 +6,11 @@ tests/host/test_dataport
 tests/host/test_replay
 tests/hardware/*.bin
 tests/hardware/*.o
+tools/*.bin
+tools/*.o
+*.a2pc
+*.a2pd
+*.mkv
 __pycache__/
 test/
 # local notes and editor files
