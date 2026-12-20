@@ -109,10 +109,10 @@ working after an update in place. The CI workflow pins the Pico SDK by commit.
    [a2kit](https://github.com/arguingbananas/a2kit) receiver on a Super Serial Card, and run from an
    a2kit checkout). For example, with the card in slot 5 and `PATH` this repository's folder:
 
-       make -C PATH/tools                                                  # the 6502 programs (cc65)
+       make -C PATH/tools SLOT=5                                           # the 6502 programs (cc65)
        python3 PATH/tools/gif2clip.py clip.gif clip.a2pc --raw clip.bin    # convert a GIF
        python3 PATH/tools/dpload.py --port /dev/ttyS0 clip.a2pc            # upload it (checked by CRC)
-       python3 PATH/tools/dpplay2_run.py --port /dev/ttyS0 --clip clip.bin --frames N   # N: the GIF's frames
+       python3 PATH/tools/dpplay2_run.py --port /dev/ttyS0 --clip clip.bin
 
    `tools/README.md` also covers video with Mockingboard music (`dpplaymv`, `dpplayd`).
 

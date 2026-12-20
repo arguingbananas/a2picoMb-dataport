@@ -4,7 +4,7 @@
 ; the card plays each write at the time it was made; with writes applied once per audio block
 ; (~1.45 ms), the tone comes out at an alias (~300 Hz) instead. ay_samples.py checks which.
 ; Plays NPAGES x 256 samples (4.1 s), then volume 0; returns with carry clear (a2kit receiver).
-; Build: make -C tests/hardware SLOT=n (cl65 -t none -C mbtest.cfg -D SLOT=n)
+; Build: make -C tests/hardware SLOT=n (cl65 -t none -C mbtest.cfg --asm-define SLOT=n)
 .ifndef SLOT
 SLOT = 5
 .endif

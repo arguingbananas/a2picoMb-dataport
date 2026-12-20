@@ -5,9 +5,10 @@
 ; Track at TRACK ($6800), one entry per frame: a count n (0-127), then n pairs (chip/reg, value);
 ; chip/reg: bit 7 = right AY ($Cn80 VIA), bits 0-3 = AY register. Made by mvtrack.py.
 ; Parameters (host): $6440/41 frames to play, $6442 EXTRA fields per frame.
-; Results at $6400: +0/+1 frames played, +2/+3 card underruns, +4 vsync give-ups, +7 $A5.
+; Results at $6400: +0/+1 frames played, +2/+3 card underruns, +4 vsync give-ups,
+; +6 3 if the card had no clip to show (nothing played), else 0; +7 $A5.
 ; Run through the a2kit receiver (JSR $6000, returns with carry clear); silences both AYs at the end.
-; Build: cl65 -t none -C mv.cfg -D SLOT=5 -o dpplaymv.bin dpplaymv.s
+; Build: cl65 -t none -C mv.cfg --asm-define SLOT=5 -o dpplaymv.bin dpplaymv.s
 .ifndef SLOT
 SLOT = 5
 .endif
@@ -48,6 +49,7 @@ start:  jsr ayinit
         sta RES
         sta RES + 1
         sta RES + 4
+        sta RES + 6
         sta RES + 7
         lda #$20                    ; MARK in both pages' holes before the first wait
         jsr holes
@@ -56,9 +58,18 @@ start:  jsr ayinit
         lda $CFFF                   ; release every card's $C800 window
         lda SLOTPG + $10            ; claim it for this card ($Cn10: not a Mockingboard register)
         sta DEVSEL + 1              ; restart the clip
-wait:   lda DEVSEL + 2              ; until the card has block 0 ready
-        beq wait
-        lda $C050                   ; graphics, full screen, page 1, hi-res
+        ldx #0                      ; until the card has block 0 ready (milliseconds), or 0.7 s:
+        ldy #0                      ; with no clip, or one for dpplayd, it never is
+wait:   lda DEVSEL + 2
+        bne ready
+        inx
+        bne wait
+        iny
+        bne wait
+        lda #3
+        sta RES + 6
+        jmp done
+ready:  lda $C050                   ; graphics, full screen, page 1, hi-res
         lda $C052
         lda $C054
         lda $C057

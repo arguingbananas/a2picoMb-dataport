@@ -9,6 +9,13 @@ data port revision. a2picoMb's own changes are in its
 - The data port's tools, 6502 players, demo maker and clip tests are now in this repository
   (`tools/`, `demo/`, `tests/clips`), moved from a2pico-dataport with their history; see
   `tools/README.md`. CI runs the clip tests and assembles the 6502 programs. The firmware is unchanged.
+- `make SLOT=n` in `tools/` and `tests/hardware` now builds for slot n: it was ignored, and every
+  program was built for slot 5.
+- `dpplay2` and `dpplaymv` give up after 0.7 s, with a message from their runners, when the card holds no
+  clip for them. They used to hang the Apple II.
+- The players' runners play the whole clip by default, whatever its length (they assumed 319 frames);
+  `gif2clip.py` takes a folder of frames, as its help said; and `dpplaymv_run.py` no longer leaves its
+  recorders running when a run fails.
 
 ## 2026-12-11-dp3
 

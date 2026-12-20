@@ -13,7 +13,7 @@
 ; The guard: if the stream ever got out of step, the tokens would be garbage and could write anywhere. The
 ; decoder stops instead: a run may not reach the end of the page (the encoder never writes its last byte,
 ; a screen hole), and each frame must end with $00 and its frame number's low byte.
-; Build: cl65 -t none -C mv.cfg -D SLOT=5 -o dpplayd.bin dpplayd.s
+; Build: cl65 -t none -C mv.cfg --asm-define SLOT=5 -o dpplayd.bin dpplayd.s
 
 .ifndef SLOT
 SLOT = 5

@@ -5,7 +5,7 @@
 ; for the card's check), 0 status only; LEN low/high.
 ; Results at $11F0: +0 card status (0 none, 1 receiving, 2 checking, 3 OK, 4 bad, 5 too big),
 ; +1..+3 bytes the card has received, +4/+5 frames in the clip, +7 $A5 when done.
-; Build: cl65 -t none -C dpup.cfg -D SLOT=5 -o dpup.bin dpup.s
+; Build: cl65 -t none -C dpup.cfg --asm-define SLOT=5 -o dpup.bin dpup.s
 
 .ifndef SLOT
 SLOT = 5

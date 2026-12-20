@@ -5,7 +5,7 @@
 ; Parameters (host writes them first): ACRV = ACR value ($00 one-shot, $40 free-run),
 ; LATL/LATH = Timer 1 latch. Results at RES: +0/+1 bad reads left, +2/+3 bad reads right,
 ; +4 number of bad values logged (max 16), +7 $A5 when done, +16..+31 the first 16 bad values.
-; Build: cl65 -t none -C mbtest.cfg -D SLOT=5 -o mbexp.bin mbexp.s
+; Build: cl65 -t none -C mbtest.cfg --asm-define SLOT=5 -o mbexp.bin mbexp.s
 
 .ifndef SLOT
 SLOT = 5

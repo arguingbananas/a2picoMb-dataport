@@ -27,12 +27,18 @@ jobs:
         run: |
           make -C tests/host clean
           make -C tests/host CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=all"
-      - name: The 6502 programs assemble
+      - name: The 6502 programs assemble, and for the slot asked for
         run: |
           sudo apt-get update
           sudo apt-get install -y cc65
-          make -C tools
-          make -C tests/hardware
+          for dir in tools tests/hardware; do
+            make -C "$dir" SLOT=4
+            mkdir "$dir/slot4" && cp "$dir"/*.bin "$dir/slot4"
+            make -C "$dir" SLOT=5
+            for bin in "$dir"/*.bin; do
+              if cmp -s "$bin" "$dir/slot4/$(basename "$bin")"; then echo "$bin is the same for slots 4 and 5"; exit 1; fi
+            done
+          done
 
   actionlint:
     name: actionlint

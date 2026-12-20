@@ -4,7 +4,7 @@ Uploads dpplay2.bin, plays FRAMES frames, each shown for 6 + EXTRA fields (6 = 1
 run, reads the card's underrun count, the vsync give-ups and the last frame back (holes excepted:
 the player puts MARK there). With --record, the grabber records it; then
   CLIP=CLIP.bin python3 PATH/tools/score_recording.py OUT.mkv
-  (from an a2kit checkout) python3 PATH/tools/dpplay2_run.py --port /dev/ttyS0 --clip CLIP.bin --frames 319 [--extra 0] [--record OUT.mkv]
+  (from an a2kit checkout) python3 PATH/tools/dpplay2_run.py --port /dev/ttyS0 --clip CLIP.bin [--frames N] [--extra 0] [--record OUT.mkv]
 """
 import argparse, os, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.getcwd(), "tools"))
@@ -14,13 +14,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 COPY_CYCLES, CPU_HZ = 84320, 1.0205e6
 ap = argparse.ArgumentParser()
 ap.add_argument("--port", required=True)
-ap.add_argument("--frames", type=int, default=319)
+ap.add_argument("--frames", type=int, help="frames to play (default: the whole clip; more loops it)")
 ap.add_argument("--extra", type=int, default=0, help="more fields per frame (0: 6 fields = 10 fps)")
 ap.add_argument("--record")
 ap.add_argument("--clip", required=True, help="the clip the card holds, as raw hi-res pages (a2pc.py --raw), to check the last frame")
 a = ap.parse_args()
 clip = open(os.path.expanduser(a.clip), "rb").read()
 nf = len(clip) // 8192
+if a.frames is None:
+    a.frames = nf
+if a.frames < 1:
+    ap.error("no frames to play")
 fps = 60.0 / (6 + a.extra)
 code = open(os.path.join(HERE, "dpplay2.bin"), "rb").read()
 
@@ -49,6 +53,8 @@ while time.time() - t0 < a.frames / fps + 30:
 port.timeout = 2.0
 if done is None:
     sys.exit("no answer from the receiver after %.0f s" % (time.time() - t0))
+if r[6] == 3:
+    sys.exit("the card has no clip for this player: upload the .a2pc clip with dpload.py (a .a2pd clip is for dpplayd)")
 n, under, giveups = r[0] | r[1] << 8, r[2] | r[3] << 8, r[4]
 last = (a.frames - 1) % nf
 page = 0x4000 if (a.frames - 1) % 2 == 0 else 0x2000

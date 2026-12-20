@@ -19,7 +19,7 @@ running:
 ```bash
 python3 PATH/tools/gif2clip.py clip.gif clip.a2pc --raw clip.bin   # convert (GIF or folder of frames)
 python3 PATH/tools/dpload.py --port /dev/ttyS0 clip.a2pc           # upload: ~50 s for 210 KB
-python3 PATH/tools/dpplay2_run.py --port /dev/ttyS0 --clip clip.bin --frames 319
+python3 PATH/tools/dpplay2_run.py --port /dev/ttyS0 --clip clip.bin
 ```
 
 The demo clip is a2kit's `hello_apple.gif` with the title A2PICO and its birds redrawn as seagulls:
@@ -91,7 +91,8 @@ Both have the same header with a CRC-32; each script's opening comment has the d
 - In py65, against models of the card and the II+'s floating bus: `sim_dpup.py CLIP.a2pc` (the upload
   relay), `sim_dpplay2.py CLIP.bin`, `sim_dpplaymv.py CLIP.bin` and `sim_dpplayd.py CLIP.a2pd CLIP.bin`
   (the players; for the last two also the AY state after every frame. `CORRUPT=N` or `CORRUPT=+N` drops
-  or doubles a stream byte to exercise `dpplayd`'s guard).
+  or doubles a stream byte to exercise `dpplayd`'s guard; `NOCLIP=1` gives the other two players a card
+  with nothing to show, which they must give up on).
 - On the Apple II: `dpplay2_run.py` checks underruns, vertical-blank give-ups and the last frame; with
   `--record` and `score_recording.py`, a USB video grabber scores every capture. `stream_probe.py
   CLIP.a2pd` reads the card's byte stream from the 6502 and compares it (slot 5 only).
