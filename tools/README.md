@@ -101,8 +101,25 @@ Both have the same header with a CRC-32; each script's opening comment has the d
 
 ## Ideas
 
-Keeping clips in the card's flash so they survive power-off, faster uploads, and a2kit commands for
-the data port.
+Not planned work. The figures are estimates unless they say measured.
+
+- Keeping clips in the card's flash so they survive power-off, faster uploads, and a2kit commands for
+  the data port.
+- **A network link through the card's Wi-Fi** (an A2Pico2 with the radio). The card takes data over
+  Wi-Fi and hands it to the 6502 through the byte stream (`$C0nE`), so the serial line stops being the
+  limit, with no new hardware. Pieces of any length could be streamed with faster pictures, and TCP
+  would resend damaged data. Open questions: whether Wi-Fi disturbs the Mockingboard emulation or the
+  card's bus timing, whether it fits in RAM beside the clip, and how steady the delivery is. An
+  Ethernet card (Uthernet II) would do much the same, but is more hardware, a 6502 driver and a second
+  transport. Measured (19 December 2026, II+): the 6502 read 40 KB/s from the stream while playing
+  6,378 speech samples a second, 0.2% of them late; with the speech on the serial line instead,
+  12.5 KB/s with 4% late. That was raw copying, without decoding or drawing.
+- **Narrated video from the card, compressed.** a2kit's `narrate` streams speech and a picture over the
+  serial line; with the picture in the card, the line is free for better speech. Measured on a
+  158-second reading with a 947-frame animation (file sizes only, nothing run on the Apple II): the
+  picture stream is 421 KB, 224-232 KB with an LZ scheme and 180 KB with zlib, which the card could
+  unpack for the 6502. The speech is 504 KB, and 218 KB as a table of up to 256 short sample runs that
+  the 6502 could look up. It would mostly make clips fit on the card (320 KB) and upload faster.
 
 ## History
 
