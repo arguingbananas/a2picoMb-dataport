@@ -116,6 +116,11 @@ working after an update in place. The CI workflow pins the Pico SDK by commit.
 
    `tools/README.md` also covers video with Mockingboard music (`dpplaymv`, `dpplayd`).
 
+[a2kit](https://github.com/arguingbananas/a2kit) itself works on any Apple II with a serial card and
+doesn't need this one, but its Mockingboard features (recorded sound in shows, music under video,
+`narrate`) play on this card: give a2kit the card's slot. Recorded sound and `narrate` need release
+`2026-12-11-dp2` or later, which plays each AY write on time.
+
 ## Known limitations
 
 These come from a2picoMb and are left as upstream has them:
