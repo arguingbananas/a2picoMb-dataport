@@ -52,8 +52,10 @@ python3 PATH/tools/dpplaymv_run.py --port /dev/ttyS0 --clip clip.bin --out DIR -
 ```
 
 `dpplaymv_run.py` records the grabber and the card's USB audio (Linux, PipeWire) and muxes them into
-`DIR/musicvideo.mkv`; `mvcheck.py` checks the soundtrack's melody against the score. `mvplay.py` plays
-once with `dpplayd` and checks the result, with no recording needed.
+`DIR/musicvideo.mkv`. PipeWire has been seen to drop a few milliseconds of sound every few seconds;
+`--alsa hw:CARD=NAME` records straight from the card instead (`arecord -l` shows the name; unload any
+PipeWire loopback of the card first). `mvcheck.py` checks the soundtrack's melody against the score.
+`mvplay.py` plays once with `dpplayd` and checks the result, with no recording needed.
 
 On a 1979 Apple II+ with an A2Pico2 Lite W in slot 5 (the gull clip, 319 frames, Dec 2026):
 

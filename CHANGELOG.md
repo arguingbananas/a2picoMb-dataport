@@ -16,6 +16,8 @@ data port revision. a2picoMb's own changes are in its
 - The players' runners play the whole clip by default, whatever its length (they assumed 319 frames);
   `gif2clip.py` takes a folder of frames, as its help said; and `dpplaymv_run.py` no longer leaves its
   recorders running when a run fails.
+- `dpplaymv_run.py --alsa DEVICE` records the sound straight from the card instead of through PipeWire,
+  which can drop bits of it.
 
 ## 2026-12-11-dp3
 
