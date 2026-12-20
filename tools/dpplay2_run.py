@@ -1,4 +1,4 @@
-"""Play a clip from the a2pico-dataport card with dpplay2: flips at the vertical blank.
+"""Play a clip from the data port card with dpplay2: flips at the vertical blank.
 
 Uploads dpplay2.bin, plays FRAMES frames, each shown for 6 + EXTRA fields (6 = 10 fps), times the
 run, reads the card's underrun count, the vsync give-ups and the last frame back (holes excepted:

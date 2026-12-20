@@ -1,4 +1,4 @@
-"""Simulate dpplay2.bin against a model of the a2pico-dataport card and of the II+ floating bus.
+"""Simulate dpplay2.bin against a model of the data port card and of the II+ floating bus.
 Floating bus model: 65 cycles a line, 262 lines a field (17,030 cycles); a read shows a screen
 hole byte (MARK, if the shown page has MARK in its holes) in the first 8 cycles of a line in the
 top third (lines 0-63) or the vertical blank (lines 192-261), else a picture byte (0 here).

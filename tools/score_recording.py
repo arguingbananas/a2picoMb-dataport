@@ -1,8 +1,8 @@
 """Per grabber frame: nearest real clip frame and how far off; print the runs of captures over a threshold."""
 import sys, subprocess, numpy as np
 sys.path.insert(0, "tools")
-import videoconv, imgconv
-from PIL import Image, ImageSequence
+import videoconv
+from PIL import Image
 import os as _os
 CLIP = _os.environ["CLIP"]; _raw = open(CLIP, "rb").read()
 real = []

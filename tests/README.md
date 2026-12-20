@@ -301,6 +301,10 @@ These are a2picoMb-dataport's, not upstream a2picoMb's.
   ID, uploads (checked OK, damaged, too big), the `$C0nE` stream and its rewind, the `$C800`
   window serving every frame, underruns, and a new upload begun at the moments Core 0 publishes
   its verdict on the last one (`DP_TEST_HOOK`), which must not be lost.
+- **`tests/clips`** (`make -C tests/clips`): the clip formats of `tools/a2pc.py` and `tools/a2pd.py` on
+  synthetic clips: round trips, the same version 1 clip through the card's own decoder
+  (`dataport/clipdec.c`), damaged and short clips refused, and version 2's sync bytes and screen holes.
+  The players' simulators and Apple II checks are described in `tools/README.md`.
 - **`tests/host/test_replay.c`** (also run by `make -C tests/host`): recorded music through the sound
   code against known good output; see the replay section under 1.
 - **Sanitizers:** CI also runs the host suites under AddressSanitizer and

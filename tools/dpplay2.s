@@ -1,4 +1,4 @@
-; dpplay2: play a whole clip from the a2pico-dataport card, tear-free, flipping only at the start
+; dpplay2: play a whole clip from the data port card, tear-free, flipping only at the start
 ; of the vertical blank. Run through the a2kit receiver (JSR $6000,
 ; returns with carry clear).
 ; Like dpplay, it copies each frame (eight 1 KB blocks from the card) into the hidden hi-res page,

@@ -1,4 +1,4 @@
-; dpup: relay an a2pc clip upload to the a2pico-dataport card.
+; dpup: relay an a2pc clip upload to the data port card.
 ; Run through the a2kit receiver (JSR $1000, returns with carry clear). The host sends each chunk
 ; of the clip to $2000 with the receiver's own checked packets, then runs this to pass it on.
 ; Parameters (host, at $11E0): MODE 1 begin, 2 data (LEN bytes from $2000), 3 commit (and wait

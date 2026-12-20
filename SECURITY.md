@@ -11,7 +11,7 @@ This is an experiment maintained by one person in their spare time. You'll get a
 within 14 days, and a fix or a plan for one once the problem is understood. Only the `main`
 branch is supported.
 
-## What the firmware trusts, and what it doesn't
+## What the firmware and tools trust, and what they don't
 
 - **Clips come only from the Apple II bus.** An upload is checked before it is used: the header
   (format, frame count, length within the buffer) and a CRC-32 over the payload. The card's decoder
@@ -25,6 +25,9 @@ branch is supported.
 - **The Apple II has no memory protection.** Programs running on it, players included, can do
   anything on it, and can make the card play any sound or clip. The `dpplayd` player checks the
   byte stream it reads and stops instead of writing outside the hi-res page if it gets out of step.
+- **The host tools** (`tools/*.py`) read files you give them and talk to the Apple II through an
+  a2kit receiver; they evaluate no input as code and pass external programs (ffmpeg and the sound
+  tools) their arguments as a list.
 - **Not in scope:** the Apple II's own ROMs and hardware, the A2Pico hardware and its boot loader,
   and the libraries this firmware is built on (the a2pico library, the Pico SDK, TinyUSB, BTstack):
   report those upstream. A problem in the Mockingboard part that a2picoMb shares is welcome here

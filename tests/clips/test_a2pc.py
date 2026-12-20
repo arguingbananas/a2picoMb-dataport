@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Round trip of the a2pc format on a synthetic clip (no data files needed): Python encode and
-decode, then the C decoder (firmware/clipdec.c, built with the host's cc) on the same clip."""
+decode, then the C decoder (dataport/clipdec.c, built with the host's cc) on the same clip."""
 import os, random, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
 import a2pc
 
 rng = random.Random(42)
@@ -22,8 +22,8 @@ ok = a2pc.decode(blob) == raw
 print("python: %d frames, %d bytes -> %d, round trip %s" % (len(frames), len(raw), len(blob), "OK" if ok else "FAILED"))
 with tempfile.TemporaryDirectory() as d:
     exe = os.path.join(d, "test_clipdec")
-    subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-I", os.path.join(HERE, "..", "firmware"), "-o", exe,
-                    os.path.join(HERE, "test_clipdec.c"), os.path.join(HERE, "..", "firmware", "clipdec.c")], check=True)
+    subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-I", os.path.join(HERE, "..", "..", "dataport"), "-o", exe,
+                    os.path.join(HERE, "test_clipdec.c"), os.path.join(HERE, "..", "..", "dataport", "clipdec.c")], check=True)
     open(os.path.join(d, "c.a2pc"), "wb").write(blob)
     open(os.path.join(d, "c.bin"), "wb").write(raw)
     r = subprocess.run([exe, os.path.join(d, "c.a2pc"), os.path.join(d, "c.bin")], capture_output=True, text=True)

@@ -3,7 +3,7 @@ trip is exact, every frame ends with $00 and its sync byte, and no run touches a
 last byte (the player's runaway guard relies on both)."""
 import os, random, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
 import a2pd
 
 random.seed(7)

@@ -1,9 +1,8 @@
 # a2picoMb-dataport
 
 [Shunichi Kitahara's a2picoMb](https://github.com/shunkita/a2picoMb) Mockingboard firmware for the
-A2Pico2, with the data port from [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport)
-added: one card in one slot plays Mockingboard music and streams full-screen hi-res video to the
-Apple II at the same time.
+A2Pico2, with a data port added: one card in one slot plays Mockingboard music and streams
+full-screen hi-res video to the Apple II at the same time.
 
 This is a separate project, maintained here, not by the a2picoMb author: please report problems
 with the combined firmware in this repository's issues, not upstream. Everything a2picoMb does is
@@ -28,18 +27,25 @@ slot, with `n` the slot number (`$C0n0` meaning `$C080 + 16n`):
 | --- | --- |
 | `$Cn10` | read: the ID `A2D3`. An access to `$Cn10-$Cn3F` claims `$C800` for the card; `$CFFF` releases it |
 | `$C800-$CBFF` | read: the current 1 KB block of a decoded frame, while claimed |
-| `$C0n0-$C0nD` | the stand-alone data port's registers: block stepping, upload and status (see [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport) and `dataport/dataport.h`) |
+| `$C0n0` | write: next block (counted as an underrun if it isn't ready) |
+| `$C0n1` | write: restart the clip; then poll `$C0n2` |
+| `$C0n2` | read: 1 when the current block is ready |
+| `$C0n3/4` | read: frames in the clip, low/high (0: none) |
+| `$C0n5/6` | read: underruns, low/high |
+| `$C0n8` | write: the next byte of an upload |
+| `$C0n9` | write: 1 begins an upload, 2 commits it |
+| `$C0nA` | read: upload status: 0 none, 1 receiving, 2 checking, 3 OK, 4 bad, 5 too big |
+| `$C0nB-D` | read: bytes received, low byte first (`$C0nB` latches) |
 | `$C0nE` | read: the next byte of the clip's payload, for players that decode on the Apple II |
 | `$C0nF` | write: rewind that byte stream |
 
-Only `$Cn10-$Cn3F` claims `$C800`, not every slot access as in the stand-alone data port, so
-Mockingboard music never puts the card on `$C800` over another card's ROM (such as the Super Serial
-Card's).
+Only `$Cn10-$Cn3F` claims `$C800`, not every slot access, so Mockingboard music never puts the card
+on `$C800` over another card's ROM (such as the Super Serial Card's).
 
 Clips are uploaded over the Apple II bus; the card checks each one's header and CRC-32 before using
-it. The players and clip tools are in [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport)
-(`tools/`): `dpplaymv` (the card decodes, music locked to the picture) and `dpplayd` (the Apple II
-decodes every frame itself from the `$C0nE` stream).
+it. The players and clip tools are in [`tools/`](tools/README.md): `dpplay2` (video alone),
+`dpplaymv` (the card decodes, music locked to the picture) and `dpplayd` (the Apple II decodes every
+frame itself from the `$C0nE` stream).
 
 **Sample playback through the AY** (every variant): the card plays each AY register write at the
 time the 6502 made it, so Mockingboard speech and drum players, which rewrite a channel's volume
@@ -99,15 +105,16 @@ working after an update in place. The CI workflow pins the Pico SDK by commit.
    to a computer and choose `A2PicoMb USB Audio` as an audio input to hear it. **Mind the power:**
    the card's USB connects the computer's 5 V to the Apple II's, so don't leave it connected while
    the Apple II is off, or use a USB power-blocking adapter (data only) in the cable.
-3. For video, use the tools in [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport)
-   (they talk to the Apple II through an [a2kit](https://github.com/arguingbananas/a2kit) receiver on
-   a Super Serial Card). For example, with the card in slot 5:
+3. For video, use the tools in [`tools/`](tools/README.md) (they talk to the Apple II through an
+   [a2kit](https://github.com/arguingbananas/a2kit) receiver on a Super Serial Card, and run from an
+   a2kit checkout). For example, with the card in slot 5 and `PATH` this repository's folder:
 
-       python3 tools/a2pd.py clip.bin clip.a2pd                 # code a clip for the Apple II to decode
-       python3 tools/dpload.py --port /dev/ttyS0 clip.a2pd      # upload it to the card (checked by CRC)
+       make -C PATH/tools                                                  # the 6502 programs (cc65)
+       python3 PATH/tools/gif2clip.py clip.gif clip.a2pc --raw clip.bin    # convert a GIF
+       python3 PATH/tools/dpload.py --port /dev/ttyS0 clip.a2pc            # upload it (checked by CRC)
+       python3 PATH/tools/dpplay2_run.py --port /dev/ttyS0 --clip clip.bin --frames N   # N: the GIF's frames
 
-   then play it with `tools/dpplayd.s` (the Apple II decodes) or `tools/dpplaymv.s` (the card decodes;
-   upload a `.a2pc` clip instead), as a2pico-dataport's README describes.
+   `tools/README.md` also covers video with Mockingboard music (`dpplaymv`, `dpplayd`).
 
 ## Known limitations
 
@@ -144,7 +151,8 @@ MIT, like a2picoMb (see `LICENSE`, which keeps a2picoMb's copyright lines). Buil
 - [a2pico](https://github.com/oliverschmidt/a2pico) by Oliver Schmidt (MIT), the bus library, and the
   [Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD-3-Clause), with TinyUSB and BTstack as
   that SDK provides them (BTstack is used by the Bluetooth variant only; see its own license);
-- [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport) (MIT), the data port.
+- [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport) (MIT), the stand-alone
+  data port this one grew from; its tools and players are now in `tools/`.
 
 The hardware PHI0 cycle counter (a PIO state machine with a DMA mirror) and the DMA window (a PIO state
 machine that hands each read's address to a DMA chain) are ideas from
