@@ -12,7 +12,9 @@
 
 #include "a2pico2.pio.h"   // the a2pico library's pins: GPIO_PHI0
 
-volatile uint32_t phi0_mirror;
+#include "via6522.h"       // MB_BUS_DATA
+
+volatile uint32_t MB_BUS_DATA phi0_mirror;
 
 // Four instructions: count each cycle (a rising then a falling edge of PHI0), pushing the count.
 //   loop: wait 1 gpio PHI0 [31]

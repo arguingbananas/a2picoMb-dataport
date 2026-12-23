@@ -17,7 +17,11 @@
  *   $C0n9        write: 1 = begin an upload (stops playback and rewinds the window and the stream),
  *                2 = commit it (Core 0 checks it)
  *   $C0nA        read: upload status: 0 no clip, 1 receiving, 2 checking, 3 clip OK, 4 clip bad,
- *                5 upload too big
+ *                5 upload too big; in Wi-Fi builds also 6 receiving over Wi-Fi, 7 live stream,
+ *                8 live stream, all of it received
+ *   $C0n7        read (Wi-Fi builds): 256-byte pages the stream can give now, up to 255. Always 255
+ *                with a checked clip; in a live stream, read this many pages from $C0nE at most and
+ *                look again. 0 in state 8: the end; 0 in state 4: broken off
  *   $C0nB/C/D    read: bytes received so far (24-bit, little-endian; $C0nB latches)
  *   $C0nE        read: the next byte of the checked clip's payload (a byte stream, wrapping at the
  *                end; meaningless while there is none), for players that decode on the Apple II
@@ -43,7 +47,8 @@
 #define DP_BLOCK 1024                       // $C800-$CBFF: clear of $CFFF, which releases the window
 #define DP_RING_BLOCKS 64                   // 64 KB of RAM: 8 frames ahead
 #define DP_CLIP_MAX (320 * 1024)            // the largest a2pc clip an upload can hold
-enum { DP_UP_NONE, DP_UP_RECEIVING, DP_UP_CHECKING, DP_UP_OK, DP_UP_BAD, DP_UP_TOO_BIG };
+enum { DP_UP_NONE, DP_UP_RECEIVING, DP_UP_CHECKING, DP_UP_OK, DP_UP_BAD, DP_UP_TOO_BIG,
+       DP_UP_NET, DP_UP_LIVE, DP_UP_LIVE_END };     // the last three: Wi-Fi builds only
 
 extern uint8_t dp_ring[DP_RING_BLOCKS][DP_BLOCK];
 extern uint8_t dp_clipbuf[DP_CLIP_MAX];
@@ -60,6 +65,21 @@ extern uint8_t dp_len_snap[3];
 extern uint8_t dp_id[0x30];
 
 void dp_task(void);                         // Core 0: call from the main loop
+
+#if A2PICOMB_WIFI
+// A live stream: the clip buffer as a ring behind $C0nE, filled by Core 0 as the network brings it.
+#define DP_LIVE_RING (DP_CLIP_MAX - 4096)   // whole pages, and room for the header $C0nE skips
+// Core 1 owns the upload state, the stream position and the window, so Core 0 (dp_net.c) asks it to
+// begin and end a network upload rather than change them under it. One request at a time.
+enum { DP_REQ_NONE, DP_REQ_BEGIN, DP_REQ_COMMIT, DP_REQ_ABORT,      // and Core 1's own next pieces:
+       DP_REQ_BEGIN_2, DP_REQ_BEGIN_3, DP_REQ_BEGIN_4, DP_REQ_BEGIN_5, DP_REQ_LIVE, DP_REQ_LIVE_2, DP_REQ_COMMIT_2 };
+extern volatile uint32_t dp_net_req;        // Core 0 sets it; Core 1 does it, in pieces, and clears it
+extern volatile bool dp_net_live;           // the upload is a live stream (Core 0, before DP_REQ_BEGIN)
+extern volatile uint32_t dp_net_gen;        // dp_up_gen of the network's upload (Core 1 writes)
+extern volatile uint32_t dp_net_len;        // bytes of it, for DP_REQ_COMMIT (Core 0 writes)
+extern volatile uint32_t dp_live_wr;        // where the next live byte goes in the ring (Core 0; Core 1 zeroes it)
+extern volatile bool dp_live;               // the stream is live (Core 1 writes)
+#endif
 
 // ---- Core 1 ----
 
@@ -100,6 +120,45 @@ static __always_inline void dp_id_access(uint32_t offset, bool read) {
     dp_window_sync();
 }
 
+// Begin an upload from the 6502 (dataport.c's net_begin() does the same for one from the network, in pieces)
+static __always_inline void dp_begin(void) {
+    dp_up_gen++;                            // (so Core 0 drops any verdict on the last upload;
+    __dmb();                                //  seen before the state below changes)
+    dp_nframes = 0;
+    dp_slen = 0;
+    dp_spos = 0;
+#if A2PICOMB_WIFI
+    dp_live = false;
+#endif
+    dp_rd = 0;                              // the window starts at block 0 of the new clip
+    dp_cur = dp_ring[0];                    // (Core 0 refills the ring from 0 once checked)
+    dp_up_len = 0;
+    dp_up_state = DP_UP_RECEIVING;
+}
+
+static __always_inline void dp_commit(void) {
+    dp_commit_gen = dp_up_gen;              // which upload Core 0 is to check (a later begin
+    __dmb();                                //  can't change this, only dp_up_gen)
+    dp_up_state = DP_UP_CHECKING;           // Core 0 checks it and sets OK or BAD
+}
+
+#if A2PICOMB_WIFI
+// Do a piece of what the network asked for, between bus accesses (board.c's idle loop). Returns whether there
+// was anything. The work itself is out of line (dataport.c), so the idle loop only gains the look.
+extern void (*const dp_net_pieces[])(void);
+static __always_inline bool dp_net_step(void) {
+    uint32_t req = dp_net_req;
+    if (__builtin_expect(req == DP_REQ_NONE, 1)) {
+        return false;
+    }
+    dp_net_pieces[req]();
+    return true;
+}
+
+// Whole pages that can be read from $C0nE now, up to 255 (out of line: a player asks once a page)
+uint32_t dp_pages(void);
+#endif
+
 // $C0n0-$C0nF read. $C0nE first: it is the hot path of a player that decodes on the Apple II.
 static __always_inline void dp_devsel_read(uint32_t reg) {
     if (reg == 0xE) {
@@ -117,6 +176,9 @@ static __always_inline void dp_devsel_read(uint32_t reg) {
         case 0x4: a2pico_putdata((dp_nframes >> 8) & 0xFF); break;
         case 0x5: a2pico_putdata(dp_underruns & 0xFF); break;
         case 0x6: a2pico_putdata((dp_underruns >> 8) & 0xFF); break;
+#if A2PICOMB_WIFI
+        case 0x7: a2pico_putdata(dp_pages()); break;
+#endif
         case 0xA: a2pico_putdata(dp_up_state); break;
         case 0xB:
             dp_len_snap[0] = dp_up_len; dp_len_snap[1] = dp_up_len >> 8; dp_len_snap[2] = dp_up_len >> 16;
@@ -154,22 +216,17 @@ static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
             break;
         case 0x9:
             if ((data & 0xFF) == 1) {               // begin: Core 0 stops decoding first
-                dp_up_gen++;                        // (so Core 0 drops any verdict on the last upload;
-                __dmb();                            //  seen before the state below changes)
-                dp_nframes = 0;
-                dp_slen = 0;
-                dp_spos = 0;
-                dp_rd = 0;                          // the window starts at block 0 of the new clip
-                dp_cur = dp_ring[0];                // (Core 0 refills the ring from 0 once checked)
-                dp_up_len = 0;
-                dp_up_state = DP_UP_RECEIVING;
+                dp_begin();
             } else if ((data & 0xFF) == 2 && dp_up_state == DP_UP_RECEIVING) {
-                dp_commit_gen = dp_up_gen;          // which upload Core 0 is to check (a later begin
-                __dmb();                            //  can't change this, only dp_up_gen)
-                dp_up_state = DP_UP_CHECKING;       // Core 0 checks it and sets OK or BAD
+                dp_commit();
             }
             break;
         case 0xF:
+#if A2PICOMB_WIFI
+            if (dp_live) {                          // a live stream can't go back
+                break;
+            }
+#endif
             dp_spos = 0;
             break;
     }

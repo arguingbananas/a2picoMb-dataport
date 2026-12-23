@@ -19,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 FLOORS = os.path.join(HERE, "coverage-floors.txt")
-FIRMWARE = ("mb_core/", "dataport/")            # the tests' own files and stand-ins don't count
+FIRMWARE = ("mb_core/", "dataport/", "infra/net/wifi_config")    # the tests' own files and stand-ins don't count
 NEEDS_CARD = {"dataport/dp_window.c"}           # PIO and DMA: tests/pio and tests/hardware test it
 
 

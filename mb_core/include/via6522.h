@@ -10,6 +10,15 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// What Core 1 reads to answer the bus. In the Wi-Fi build it goes in the RP2350's scratch X, a memory
+// bank of its own (Core 1's stack is there too): the network's DMA and Core 0's copying keep the main
+// banks busy, and the slowest register read then came too late for the Apple II now and then.
+#if A2PICOMB_WIFI && (defined(__arm__) || defined(__thumb__))
+#define MB_BUS_DATA __attribute__((section(".scratch_x.mb_bus")))
+#else
+#define MB_BUS_DATA
+#endif
+
 #ifndef __always_inline
 #if defined(__GNUC__) || defined(__clang__)
 #define __always_inline inline __attribute__((always_inline))

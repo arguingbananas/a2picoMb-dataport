@@ -2,7 +2,10 @@ build/
 build-*/
 build-*.log
 tests/host/test_mb_core
+tests/host/test_mb_core_wifi
 tests/host/test_dataport
+tests/host/test_dp_net
+tests/host/test_wifi_config
 tests/host/test_replay
 tests/hardware/*.bin
 tests/hardware/*.o

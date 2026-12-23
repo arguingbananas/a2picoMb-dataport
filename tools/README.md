@@ -68,6 +68,41 @@ On a 1979 Apple II+ with an A2Pico2 Lite W in slot 5 (the gull clip, 319 frames,
 | clip / upload | 210 KB / 53 s | 282 KB / 70 s |
 | a bad read | one wrong byte for a frame | the player stops, or plays on with some wrong bytes |
 
+## Wi-Fi
+
+With the `USB-DEV-DP-WIFI` firmware (experimental; the main README says how to build it and what to know
+about its security). `dpwifi.py` needs no Apple II and no a2kit; setting the network needs pyserial, which
+a2kit's environment has. Once, with the card's USB connected to the computer:
+
+```bash
+python3 PATH/tools/dpwifi.py set --usb /dev/ttyACM0 "My network"      # asks for the password
+connected ip=192.168.1.23 host=a2pico-1234.local port=6502 ...
+```
+
+From then on the card joins that network at power-on, and again if it goes away. USB isn't needed for
+that. Use the name or the address it printed:
+
+```bash
+python3 PATH/tools/dpwifi.py send --host a2pico-1234.local clip.a2pc   # then play it as above
+python3 PATH/tools/dplive_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.bin [more.bin ...]
+python3 PATH/tools/dpwifi.py status --host a2pico-1234.local           # or --usb /dev/ttyACM0
+python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase the network
+```
+
+- **`send`** puts a clip on the card in a fraction of a second; the card checks it as it does one uploaded
+  by the Apple II. A clip that is playing is replaced: stop the player first. If the Apple II begins an
+  upload of its own, that one wins.
+- **`dplive.s`** shows raw hi-res pictures (`a2pc.py --raw`, `gif2clip.py --raw`) as they come in, 11.7 a
+  second, for as long as the computer sends them. It flips without waiting for the vertical blank, so
+  a moving edge can tear for one field.
+- **`stream`** feeds any file to `$C0nE` for a player of your own. The card keeps up to 316 KB ahead and
+  makes the computer wait when that is full. Read `$C0n7`, then up to that many 256-byte pages from
+  `$C0nE`, and look again. When it gives 0, `$C0nA` tells why: 7, wait for more; 8, the end (look at `$C0n7`
+  once more: the last pages can arrive in between); 4, broken off. A last page that isn't full is filled up
+  with zeros. The protocol is in `dataport/dp_net.h`.
+- If it doesn't connect, `status --usb` shows `err`: -2 no such network, -3 wrong password. The card tries
+  again by itself, and while it does, or is told a new network, the sound can stop for a moment.
+
 ## How `dpplay2` plays without tearing
 
 The 6502 copies each frame into the hidden hi-res page, puts `$9B` back into that page's screen holes,
@@ -95,6 +130,7 @@ Both have the same header with a CRC-32; each script's opening comment has the d
   (the players; for the last two also the AY state after every frame. `CORRUPT=N` or `CORRUPT=+N` drops
   or doubles a stream byte to exercise `dpplayd`'s guard; `NOCLIP=1` gives the other two players a card
   with nothing to show, which they must give up on).
+- `sim_dplive.py` (no arguments): `dplive` with fast, slow, late, short and broken streams.
 - On the Apple II: `dpplay2_run.py` checks underruns, vertical-blank give-ups and the last frame; with
   `--record` and `score_recording.py`, a USB video grabber scores every capture. `stream_probe.py
   CLIP.a2pd` reads the card's byte stream from the 6502 and compares it (slot 5 only).
@@ -105,15 +141,12 @@ Not planned work. The figures are estimates unless they say measured.
 
 - Keeping clips in the card's flash so they survive power-off, faster uploads, and a2kit commands for
   the data port.
-- **A network link through the card's Wi-Fi** (an A2Pico2 with the radio). The card takes data over
-  Wi-Fi and hands it to the 6502 through the byte stream (`$C0nE`), so the serial line stops being the
-  limit, with no new hardware. Pieces of any length could be streamed with faster pictures, and TCP
-  would resend damaged data. Open questions: whether Wi-Fi disturbs the Mockingboard emulation or the
-  card's bus timing, whether it fits in RAM beside the clip, and how steady the delivery is. An
-  Ethernet card (Uthernet II) would do much the same, but is more hardware, a 6502 driver and a second
-  transport. Measured (19 December 2026, II+): the 6502 read 40 KB/s from the stream while playing
-  6,378 speech samples a second, 0.2% of them late; with the speech on the serial line instead,
-  12.5 KB/s with 4% late. That was raw copying, without decoding or drawing.
+- **More over Wi-Fi.** The link is there (above); what could use it: compressed live pictures (`dplive`
+  sends whole screens, and the 6502's copying is the limit), live pictures with music or speech, and
+  a2kit's `narrate` with the picture or the speech from the card. Measured (19 December 2026, II+): the
+  6502 read 40 KB/s from the stream while playing 6,378 speech samples a second, 0.2% of them late; with
+  the speech on the serial line instead, 12.5 KB/s with 4% late. That was raw copying, without decoding
+  or drawing.
 - **Narrated video from the card, compressed.** a2kit's `narrate` streams speech and a picture over the
   serial line; with the picture in the card, the line is free for better speech. Measured on a
   158-second reading with a 947-frame animation (file sizes only, nothing run on the Apple II): the

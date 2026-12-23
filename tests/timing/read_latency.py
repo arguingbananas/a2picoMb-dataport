@@ -325,6 +325,23 @@ BASELINE = {
     "$CC00 window (Core 1)": 78,
 }
 
+# The Wi-Fi build (A2PICOMB_WIFI): its own code layout and Core 1 steps (mb_core_timeout_irq, and the
+# pieces of a network upload below), so its own numbers.
+WIFI_LIMIT = 108
+WIFI_BASELINE = {
+    "no timer due": 47, "T2 one-shot fires (VIA 0)": 53, "T1 one-shot fires (VIA 0)": 72,
+    "T1 free-run, IRQ enabled": 69, "all four timers due, IRQ on": 69, "T1 latch 2, a period overdue": 69,
+    "$Cn04 T1C-L": 92, "$Cn05 T1C-H": 89, "$Cn08 T2C-L": 81, "$Cn0D IFR": 99,
+    "$C0nE stream byte": 74, "$C800 window": 76, "$Cn10 ID": 71, "$C0n2 block ready": 77,
+    "$C0nA upload status": 74, "$CC00 window (Core 1)": 82,
+}
+
+# Every piece of beginning and ending a network upload (dp_net_req, by dataport.h's DP_REQ_*), with
+# the $C800 window claimed and on another block, so its base has to be sent too.
+NET_REQS = ["begin", "commit", "abort", "begin 2", "begin 3", "begin 4", "begin 5", "live", "live 2", "commit 2"]
+NET_READS = [("$Cn02 (network request)", READ_WORD), ("$Cn0D IFR (network request)", 0x50D | RW_BIT),
+             ("$C0nE (network request)", 0x0DE | RW_BIT), ("$C0n7 pages (network request)", 0x0D7 | RW_BIT)]
+
 TIMER_READS = [
     ("$Cn04 T1C-L", 0x504 | RW_BIT),
     ("$Cn05 T1C-H", 0x505 | RW_BIT),
@@ -337,17 +354,21 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("elf")
     ap.add_argument("--budget", type=int, default=70, help="cycles allowed (AGENTS.md: 70 at 200 MHz); reported, fails only with --strict")
-    ap.add_argument("--limit", type=int, default=96, help="slowest read allowed (default: release 2026-12-11-dp2's slowest, by this model)")
+    ap.add_argument("--limit", type=int, help="slowest read allowed (default 96: release 2026-12-11-dp2's slowest, by this model; %d for a Wi-Fi build)" % WIFI_LIMIT)
     ap.add_argument("--slack", type=int, default=4, help="cycles a read may be slower than its BASELINE entry (default 4)")
     ap.add_argument("--strict", action="store_true", help="also fail when an estimate is over --budget")
     ap.add_argument("--max-delay", type=int, default=160, help="latest arrival after a timer falls due to try")
     ap.add_argument("--trace", action="store_true", help="print the instructions of each worst case")
     a = ap.parse_args()
     def too_slow(name, worst):          # over the absolute limit, or slower than this read used to be
-        return worst > a.limit or worst > BASELINE[name] + a.slack
+        return worst > a.limit or worst > baseline[name] + a.slack
     off = via_offsets()
     b = Board(a.elf)
     b.boot_to_idle()
+    wifi = "dp_net_req" in b.sym
+    baseline = WIFI_BASELINE if wifi else BASELINE
+    if a.limit is None:
+        a.limit = WIFI_LIMIT if wifi else 96
     print("%s: board() at $%08X, idle loop reached; budget %d cycles (%d GPIO coprocessor instructions stubbed)" % (
         os.path.basename(a.elf), b.board_lo, a.budget, b.patched))
     # the read alone, with no tick anywhere near
@@ -412,6 +433,14 @@ def main():
             name, plain, worst, worst - plain, "FAIL" if bad else "ok",
             "  (over %d estimate)" % a.budget if worst > a.budget else ""))
         over |= worst > a.budget
+    if wifi:
+        print("  while Core 1 begins or ends a network upload (the slowest of its %d pieces):" % len(NET_REQS))
+        for name, word in NET_READS:
+            worst, piece = max((worst_read(word, STATES[0], {"dp_net_req": i + 1, "dp_active": 1, "dp_cur": b.sym["dp_ring"][0] + 1024}), r)
+                               for i, r in enumerate(NET_REQS))
+            bad = worst > a.limit
+            timer_fail |= bad
+            print("  %-30s %4d cycles worst (%s)  %s" % (name, worst, piece, "FAIL" if bad else "ok"))
     if timer_fail:
         print("result: FAIL: a timer register read takes more than %d cycles, or %d more than its baseline" % (a.limit, a.slack))
     dp_fail = False

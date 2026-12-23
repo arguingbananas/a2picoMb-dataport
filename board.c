@@ -34,6 +34,18 @@ static __always_inline void tick_steps(uint32_t now) {
   }
 }
 
+// In the Wi-Fi build a time-out step may have raised the IRQ line itself (mb_core_timeout_irq).
+static __always_inline bool timeout_step(bool did, const int *irq_level) {
+#if A2PICOMB_WIFI
+  if (*irq_level >= 0) {
+    a2pico_irq(*irq_level);
+  }
+#else
+  (void)irq_level;
+#endif
+  return did;
+}
+
 // Wait for the next bus access, doing the work due meanwhile in small pieces with a look at the
 // address FIFO between each, so an access waits for one piece at most.
 static __always_inline uint32_t mb_getaddr(void) {
@@ -46,10 +58,14 @@ static __always_inline uint32_t mb_getaddr(void) {
       continue;
     }
     uint32_t now = mb_cycles();
-    if (!ADDR_FIFO_EMPTY() || mb_core_step_t1(0, now)) continue;
-    if (!ADDR_FIFO_EMPTY() || mb_core_step_t1(1, now)) continue;
-    if (!ADDR_FIFO_EMPTY() || mb_core_step_t2(0, now)) continue;
-    if (!ADDR_FIFO_EMPTY() || mb_core_step_t2(1, now)) continue;
+    if (!ADDR_FIFO_EMPTY() || timeout_step(mb_core_step_t1(0, now, &irq_level), &irq_level)) continue;
+    if (!ADDR_FIFO_EMPTY() || timeout_step(mb_core_step_t1(1, now, &irq_level), &irq_level)) continue;
+    if (!ADDR_FIFO_EMPTY() || timeout_step(mb_core_step_t2(0, now, &irq_level), &irq_level)) continue;
+    if (!ADDR_FIFO_EMPTY() || timeout_step(mb_core_step_t2(1, now, &irq_level), &irq_level)) continue;
+#if A2PICOMB_WIFI
+    // the network begins or ends an upload (here, not last: the last piece also jumps back to the top)
+    if (!ADDR_FIFO_EMPTY() || dp_net_step()) continue;
+#endif
     if (!ADDR_FIFO_EMPTY() || mb_core_step_ssi()) continue;
     if (!ADDR_FIFO_EMPTY()) continue;       // without this poll the idle read's worst case is 48, not 46
     if (mb_core_step_reset(&irq_level)) {   // a Ctrl-Reset, asked for by handler() below

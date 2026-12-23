@@ -6,6 +6,11 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
+- New, experimental: **the data port over Wi-Fi**, for cards with the radio (build option `A2PICOMB_WIFI`,
+  off by default; `a2picoMb-USB-DEV-DP-WIFI_<VERSION>.uf2`). A computer on the network can put a clip on
+  the card in a fraction of a second instead of about a minute, and stream live data of any length to the
+  Apple II. New tools `dpwifi.py` and `dplive`. The other builds are unchanged. See the README for its
+  security: port 6502 has no password, and the Wi-Fi password is stored unencrypted.
 - The data port's tools, 6502 players, demo maker and clip tests are now in this repository
   (`tools/`, `demo/`, `tests/clips`), moved from a2pico-dataport with their history; see
   `tools/README.md`. CI runs the clip tests and assembles the 6502 programs. The firmware is unchanged.

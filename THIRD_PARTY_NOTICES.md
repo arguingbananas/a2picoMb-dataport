@@ -7,7 +7,9 @@ including binaries, so they are collected here and included in every release.
 This list covers the USB-DEV and USB-DEV-DP variants, the ones releases contain. The Bluetooth
 variant (BT) also links BTstack, the CYW43 driver and lwIP from the Pico SDK, under their own
 licenses (BTstack's and the CYW43 driver's are limited to use with Raspberry Pi's chips); releases
-don't include it.
+don't include it. The Wi-Fi variant (USB-DEV-DP-WIFI) links the CYW43 driver with the radio's own
+firmware, and lwIP; releases don't include it either. **If one ever does, their notices must be added
+here first.**
 
 | Component | Where it comes from | License |
 | --- | --- | --- |

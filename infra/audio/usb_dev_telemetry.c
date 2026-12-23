@@ -12,8 +12,13 @@
 #include "usb_dev_selftest.h"
 #endif
 
+#if A2PICOMB_WIFI
+#include "wifi.h"
+#endif
+
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 #define USB_DEV_CDC_INTERVAL_MS  1000u
 #define USB_DEV_CDC_LOG_BUF_SIZE 256u
@@ -76,6 +81,11 @@ bool usb_dev_telemetry_is_due(uint32_t now_ms) {
     if ((uint32_t)(now_ms - s_last_log_ms) >= USB_DEV_CDC_INTERVAL_MS) {
         return true;
     }
+#if A2PICOMB_WIFI
+    if (*wifi_usb_line()) {
+        return true;
+    }
+#endif
 #ifdef USB_DEV_SELFTEST
     if (usb_dev_selftest_has_pending_log()) {
         return true;
@@ -171,9 +181,23 @@ static void usb_dev_emit_telemetry(uint32_t now_ms, bool streaming, uint32_t rin
 }
 
 void usb_dev_telemetry_poll(uint32_t now_ms, bool streaming, uint32_t ringbuf_level) {
+#if A2PICOMB_WIFI
+    int32_t c;
+    while (tud_cdc_n_available(0) && (c = tud_cdc_n_read_char(0)) >= 0) {
+        wifi_usb_byte((uint8_t)c);
+    }
+    const char *line = wifi_usb_line();
+    uint32_t len = (uint32_t)strlen(line);
+    if (len && tud_mounted() && tud_cdc_n_write_available(0) >= len) {
+        (void)tud_cdc_n_write(0, line, len);
+        (void)tud_cdc_n_write_flush(0);
+        wifi_usb_line_sent();
+    }
+#else
     if (tud_cdc_n_available(0)) {
         tud_cdc_n_read_flush(0);
     }
+#endif
     usb_dev_emit_telemetry(now_ms, streaming, ringbuf_level);
 }
 
