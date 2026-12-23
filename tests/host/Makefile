@@ -15,22 +15,38 @@ REPLAY_SRC := test_replay.c $(ROOT)/mb_core/src/mb_core.c $(ROOT)/mb_core/src/vi
        $(ROOT)/mb_core/src/ay_audio.c
 REPLAY_FLAGS := -ffp-contract=off
 
-test: test_mb_core test_dataport test_replay
-	./test_mb_core
-	./test_dataport
-	./test_replay ../replay
+# Where the test programs go (the coverage gate builds its own set elsewhere)
+B := .
 
-test_mb_core: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
+test: $(B)/test_mb_core $(B)/test_dataport $(B)/test_replay
+	$(B)/test_mb_core
+	$(B)/test_dataport
+	$(B)/test_replay ../replay
+
+$(B)/test_mb_core: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/mb_core/include -I$(ROOT)/mb_core/src -o $@ $(SRC) -lm
 
 # The data port, with stand-ins for the a2pico library and the Pico SDK headers it includes.
-test_dataport: $(DP_SRC) $(wildcard $(ROOT)/dataport/*.h) $(wildcard dp_stubs/*.h dp_stubs/*/*.h)
+$(B)/test_dataport: $(DP_SRC) $(wildcard $(ROOT)/dataport/*.h) $(wildcard dp_stubs/*.h dp_stubs/*/*.h)
 	$(CC) $(CFLAGS) -Idp_stubs -I$(ROOT)/dataport -DDP_TEST_HOOK=dp_test_hook -o $@ $(DP_SRC)
 
-test_replay: $(REPLAY_SRC) $(wildcard $(ROOT)/mb_core/include/*.h) replay_stubs/pico/stdlib.h
+$(B)/test_replay: $(REPLAY_SRC) $(wildcard $(ROOT)/mb_core/include/*.h) replay_stubs/pico/stdlib.h
 	$(CC) $(CFLAGS) $(REPLAY_FLAGS) -Ireplay_stubs -I$(ROOT)/mb_core/include -I$(ROOT)/mb_core/src -o $@ $(REPLAY_SRC) -lm
+
+# Everything `test` runs, built for gcov in a directory of its own, then the coverage gate (coverage.py).
+# Unoptimised, so that every line keeps its own count.
+# GCC leaves out an inline function that nothing calls, and its lines with it: -fkeep-inline-functions keeps
+# it, but not one with the always_inline attribute, so that is turned into a harmless one (both spellings: glibc has one too).
+COV := build-coverage
+COVERAGE_FLAGS := -std=c11 -O0 -fkeep-inline-functions -Dalways_inline=unused -D__always_inline__=__unused__ -g --coverage
+
+coverage:
+	rm -rf $(COV) && mkdir $(COV)
+	$(MAKE) test B=$(COV) CFLAGS="$(COVERAGE_FLAGS)"
+	python3 coverage.py $(COV)
 
 clean:
 	rm -f test_mb_core test_dataport test_replay
+	rm -rf $(COV)
 
-.PHONY: test clean
+.PHONY: test coverage clean

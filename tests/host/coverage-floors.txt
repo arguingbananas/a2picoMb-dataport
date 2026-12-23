@@ -1,0 +1,15 @@
+# The most lines of each firmware file that the host tests may leave out (coverage.py checks it).
+# Lower a number when tests are added; raise one only with a reason in the commit.
+# Rewritten by: tests/host/coverage.py tests/host/build-coverage --update
+   2  dataport/clipdec.c
+   0  dataport/dataport.c
+   2  dataport/dataport.h
+   6  mb_core/include/mb_core.h
+   0  mb_core/include/ssi263.h
+   7  mb_core/include/via6522.h
+  29  mb_core/src/ay_audio.c
+   4  mb_core/src/ayumi.c
+  21  mb_core/src/mb_core.c
+   9  mb_core/src/ssi263.c
+  10  mb_core/src/ssi263_synth.c
+   6  mb_core/src/via6522.c
