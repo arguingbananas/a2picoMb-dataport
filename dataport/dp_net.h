@@ -1,0 +1,32 @@
+/*
+ * Data port over the network, Core 0: the protocol a computer uses to put a clip on the card, or to
+ * stream live data to the 6502, over one TCP connection. No network code here (that is
+ * infra/net/wifi.c), so tests/host/test_dp_net.c runs it on a computer.
+ *
+ * The computer sends a 16-byte header, then 'length' bytes:
+ *   "A2DN", version (1), command, 2 zero bytes, length (u32, little-endian), 4 zero bytes
+ *   command 'U': a clip (a2pc.py or a2pd.py), checked by the card as one uploaded by the 6502 is
+ *           'L': live data for $C0nE, of any length; the card takes it as fast as the 6502 reads it.
+ *                A last page that isn't full is filled up with zeros
+ *           'S': status only (length 0)
+ * and the card answers once, with 16 bytes, when the clip is checked or the live data all taken:
+ *   "A2DN", version (1), result (DPN_*), $C0nA's state, 0, bytes received (u32), frames (u32)
+ * The computer then closes the connection.
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef DP_NET_H
+#define DP_NET_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define DPN_HEADER 16
+enum { DPN_OK, DPN_BAD_CLIP, DPN_TAKEN_OVER, DPN_TOO_BIG, DPN_BAD_REQUEST };
+
+void dpn_open(void);                        // a computer has connected
+void dpn_close(void);                       // it has gone; an unfinished upload is dropped
+uint32_t dpn_data(const uint8_t *data, uint32_t len);   // bytes from it; returns how many were taken
+bool dpn_reply(uint8_t reply[DPN_HEADER]);  // call often: true once, when there is an answer to send
+bool dpn_wants_data(void);                  // it is the computer's turn (for a time-out)
+
+#endif

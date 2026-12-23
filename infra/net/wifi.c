@@ -1,0 +1,471 @@
+/*
+ * The data port over Wi-Fi: see wifi.h. All of it runs in Core 0's main loop (the SDK's polled
+ * network stack), between audio blocks; only the USB serial bytes come from an interrupt.
+ *
+ * Anyone on the same network can send the card a clip: there is no password on port 6502. That is all
+ * they can do: the commands that change the network come over USB only.
+ * SPDX-License-Identifier: MIT
+ */
+#include "wifi.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include <a2pico.h>
+#include <hardware/flash.h>
+#include <hardware/sync.h>
+#include <lwip/apps/mdns.h>
+#include <lwip/dhcp.h>
+#include <lwip/netif.h>
+#include <lwip/tcp.h>
+#include <pico/cyw43_arch.h>
+#include <pico/time.h>
+#include <pico/unique_id.h>
+
+#include "dp_net.h"
+#include "wifi_config.h"
+
+#define WIFI_PORT 6502
+#define WIFI_JOIN_MS 20000                  // give up on an attempt to join, and start again
+#define WIFI_RETRY_MS 5000
+#define WIFI_SILENCE_MS 15000               // the computer has stopped in the middle of an upload
+#define WIFI_CLOSE_MS 2000                  // it has the answer, but keeps the connection (and others out)
+
+// One flash sector, just below the two BTstack uses in the Bluetooth build (and the one the SDK
+// leaves free at the end on the RP2350). A new .uf2 doesn't touch it, so the network survives updates.
+#define WIFI_FLASH_OFFSET (PICO_FLASH_SIZE_BYTES - 4 * FLASH_SECTOR_SIZE)
+extern char __flash_binary_end;
+
+static wifi_network_t net;
+static bool have_net, radio_on, listening;
+static enum { W_OFF, W_WAIT, W_JOINING, W_UP } state;
+static uint32_t since;                      // ms: when 'state' was entered
+static uint32_t attempts, joins, uploads;
+static int last_error;
+static char hostname[16];
+
+static uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
+
+static void enter(int s) {
+    state = s;
+    since = now_ms();
+}
+
+// ---- the USB serial port ----
+
+static char line_in[WIFI_LINE_MAX + 1];
+static uint32_t line_len;
+static volatile bool line_ready;            // the interrupt fills line_in; the main loop empties it
+static char line_out[240];            // (the USB port takes a line of up to 256)
+static volatile bool line_waiting;          // the other way round
+
+void wifi_usb_byte(uint8_t c) {
+    static bool too_long;
+    if (line_ready) {
+        return;                             // one command at a time
+    }
+    if (c == '\r' || c == '\n') {
+        line_in[line_len] = 0;
+        line_ready = line_len > 0 && !too_long;
+        line_len = 0;
+        too_long = false;
+    } else if (line_len < WIFI_LINE_MAX) {
+        line_in[line_len++] = (char)c;
+    } else {
+        too_long = true;
+    }
+}
+
+const char *wifi_usb_line(void) { return line_waiting ? line_out : ""; }
+void wifi_usb_line_sent(void) { line_waiting = false; }
+
+// The network's name with anything but plain printable characters shown as '?': it goes to a terminal
+static uint32_t stack_used(void);
+
+static void say_status(const char *what) {
+    static const char *const names[] = { "off", "waiting to join", "joining", "connected" };
+    char name[WIFI_SSID_MAX + 1];
+    if (line_waiting) {
+        return;
+    }
+    for (int i = 0; i <= WIFI_SSID_MAX; i++) {
+        char c = net.ssid[i];
+        name[i] = c == 0 || (c >= 32 && c < 127) ? c : '?';
+    }
+    char ip[16] = "-";
+    long rssi = 0;
+    if (state == W_UP) {
+        int32_t r = 0;
+        cyw43_wifi_get_rssi(&cyw43_state, &r);
+        rssi = (long)r;
+        ip4addr_ntoa_r(netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]), ip, sizeof ip);
+    }
+    snprintf(line_out, sizeof line_out,
+             "[WIFI] %s%s ip=%s host=%s.local port=%d rssi=%ld joins=%lu/%lu err=%d clients=%lu stack=%lu net=%s\r\n", what,
+             !a2pico_radio() ? "no radio" : names[state], ip, hostname, WIFI_PORT, rssi, (unsigned long)joins,
+             (unsigned long)attempts, last_error, (unsigned long)uploads, (unsigned long)stack_used(),
+             have_net ? name : "-");
+    __dmb();
+    line_waiting = true;
+}
+
+// ---- the main loop's stack ----
+
+#define STACK_FILL 0xA5A5A5A5u
+static uint32_t stack[2048] __attribute__((aligned(8)));    // 8 KB
+
+static uint32_t stack_used(void) {          // the most of it ever used, in bytes
+    uint32_t i = 0;
+    while (i < count_of(stack) && stack[i] == STACK_FILL) {
+        i++;
+    }
+    return sizeof stack - 4 * i;
+}
+
+static void __attribute__((naked, noreturn)) run_on(uint32_t *limit, uint32_t *top, void (*f)(void)) {
+    __asm volatile("msr psplim, r0\n"
+                   "msr psp, r1\n"
+                   "mrs r3, control\n"
+                   "orr r3, r3, #2\n"        // thread mode uses PSP, interrupts still MSP
+                   "msr control, r3\n"
+                   "isb\n"
+                   "blx r2\n"
+                   "bkpt #0\n");
+}
+
+void wifi_run(void (*main_loop)(void)) {
+    for (uint32_t i = 0; i < count_of(stack); i++) {
+        stack[i] = STACK_FILL;
+    }
+    run_on(stack, stack + count_of(stack), main_loop);
+}
+
+// ---- the network kept in flash ----
+
+static const uint8_t *flash_record(void) { return (const uint8_t *)(XIP_BASE + WIFI_FLASH_OFFSET); }
+
+// About 50 ms with Core 0's interrupts off (a gap in the sound). Core 1 goes on serving the bus: all
+// it runs is in RAM. (Ctrl-Reset in those 50 ms is the exception: its interrupt starts in flash.)
+static bool flash_store(const wifi_network_t *n) {
+    static uint8_t record[WIFI_RECORD];
+    memset(record, 0xFF, sizeof record);
+    if (n) {
+        wifi_record_make(record, n);
+    }
+    uint32_t irq = save_and_disable_interrupts();
+    flash_range_erase(WIFI_FLASH_OFFSET, FLASH_SECTOR_SIZE);
+    if (n) {
+        flash_range_program(WIFI_FLASH_OFFSET, record, sizeof record);
+    }
+    restore_interrupts(irq);
+    bool ok = memcmp(flash_record(), record, sizeof record) == 0;
+    memset(record, 0, sizeof record);
+    return ok;
+}
+
+// ---- the TCP server: one computer at a time ----
+
+static struct tcp_pcb *client;
+static struct pbuf *pending;                // received, not yet taken by dp_net.c
+static uint32_t heard_ms;                   // when the computer last sent something, or had its answer
+static bool answered;                       // it has been sent its answer
+static uint8_t reply[DPN_HEADER];
+
+static void client_gone(void) {
+    if (pending) {
+        pbuf_free(pending);
+        pending = NULL;
+    }
+    client = NULL;
+    dpn_close();
+}
+
+static void client_forget(void) {           // no more callbacks from this connection
+    tcp_arg(client, NULL);
+    tcp_recv(client, NULL);
+    tcp_err(client, NULL);
+}
+
+static void client_abort(void) {
+    struct tcp_pcb *pcb = client;
+    client_forget();
+    client_gone();
+    tcp_abort(pcb);
+}
+
+static err_t client_close(void) {
+    struct tcp_pcb *pcb = client;
+    client_forget();
+    client_gone();
+    if (tcp_close(pcb) != ERR_OK) {
+        tcp_abort(pcb);
+        return ERR_ABRT;
+    }
+    return ERR_OK;
+}
+
+static void on_error(void *arg, err_t err) {  // lwIP has freed the connection
+    (void)arg;
+    (void)err;
+    client_gone();
+}
+
+static err_t on_receive(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) {
+    (void)arg;
+    if (p == NULL) {                        // the computer has closed it
+        return client_close();
+    }
+    if (err != ERR_OK) {
+        pbuf_free(p);
+        return err;
+    }
+    if (!answered) {                        // (afterwards the time runs from the answer, whatever still comes)
+        heard_ms = now_ms();
+    }
+    if (pending) {
+        pbuf_cat(pending, p);
+    } else {
+        pending = p;
+    }
+    return ERR_OK;
+}
+
+static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err) {
+    (void)arg;
+    if (err != ERR_OK || pcb == NULL) {
+        return ERR_VAL;
+    }
+    if (client) {                           // busy
+        tcp_abort(pcb);
+        return ERR_ABRT;
+    }
+    client = pcb;
+    answered = false;
+    uploads++;
+    heard_ms = now_ms();
+    tcp_nagle_disable(pcb);
+    pcb->so_options |= SOF_KEEPALIVE;       // notice a computer that has vanished (12 s)
+    pcb->keep_idle = 6000;
+    pcb->keep_intvl = 2000;
+    pcb->keep_cnt = 3;
+    tcp_recv(pcb, on_receive);
+    tcp_err(pcb, on_error);
+    dpn_open();
+    return ERR_OK;
+}
+
+static void server_task(void) {
+    while (pending) {                       // hand over what has come in
+        uint32_t n = dpn_data(pending->payload, pending->len);
+        if (n == 0) {
+            break;                          // the live buffer is full, or Core 1 is still to begin
+        }
+        tcp_recved(client, (uint16_t)n);
+        pending = pbuf_free_header(pending, (uint16_t)n);
+    }
+    bool answer = dpn_reply(reply);         // (also finishes with a computer that has gone)
+    if (!client) {
+        return;
+    }
+    if (answer) {
+        if (tcp_write(client, reply, sizeof reply, TCP_WRITE_FLAG_COPY) != ERR_OK || tcp_output(client) != ERR_OK) {
+            client_abort();
+        }
+        answered = true;
+        heard_ms = now_ms();
+    } else if (answered) {
+        bool taken = !client->unsent && !client->unacked;       // (if not, lwIP may still have to send it again)
+        if (now_ms() - heard_ms > (taken ? WIFI_CLOSE_MS : WIFI_SILENCE_MS)) {
+            client_close();
+        }
+    } else if (dpn_wants_data() && !pending && now_ms() - heard_ms > WIFI_SILENCE_MS) {
+        client_abort();
+    }
+}
+
+static bool server_start(void) {
+    struct tcp_pcb *pcb = tcp_new_ip_type(IPADDR_TYPE_V4);
+    if (!pcb) {
+        return false;
+    }
+    if (tcp_bind(pcb, IP_ANY_TYPE, WIFI_PORT) != ERR_OK) {
+        tcp_close(pcb);
+        return false;
+    }
+    struct tcp_pcb *l = tcp_listen_with_backlog(pcb, 1);
+    if (!l) {
+        tcp_close(pcb);
+        return false;
+    }
+    tcp_accept(l, on_accept);
+    return true;
+}
+
+// ---- joining ----
+
+// The radio's driver hands over packets for as long as more keep coming. Sound can't wait for that
+// (about 10 ms of it is buffered), so it goes first after every packet.
+static netif_input_fn packet_in;
+
+static err_t packet_then_sound(struct pbuf *p, struct netif *n) {
+    err_t err = packet_in(p, n);
+    usb_audio_top_up();
+    return err;
+}
+
+static bool radio_start(void) {             // loads the radio's firmware: some 100 ms, once
+    if (radio_on) {
+        return true;
+    }
+    last_error = cyw43_arch_init();
+    if (last_error) {
+        return false;
+    }
+    cyw43_arch_enable_sta_mode();
+    if (!(cyw43_state.itf_state & (1 << CYW43_ITF_STA))) {      // it didn't start: from the beginning again
+        cyw43_ll_deinit(&cyw43_state.cyw43_ll);     // cyw43_deinit() leaves out its PIO and DMA at this stage
+        cyw43_arch_deinit();
+        last_error = CYW43_LINK_FAIL;
+        return false;
+    }
+    struct netif *sta = &cyw43_state.netif[CYW43_ITF_STA];
+    if (sta->input != packet_then_sound) {
+        packet_in = sta->input;
+        sta->input = packet_then_sound;
+    }
+    netif_set_hostname(&cyw43_state.netif[CYW43_ITF_STA], hostname);
+    mdns_resp_init();
+    mdns_resp_add_netif(&cyw43_state.netif[CYW43_ITF_STA], hostname);
+    radio_on = true;
+    return true;
+}
+
+static void join(void) {
+    // WPA2 first; every other attempt WPA3, for networks that only have that
+    uint32_t auth = !net.pass[0] ? CYW43_AUTH_OPEN
+                    : attempts & 1 ? CYW43_AUTH_WPA3_WPA2_AES_PSK : CYW43_AUTH_WPA2_AES_PSK;
+    attempts++;
+    if (!radio_start()) {
+        enter(W_WAIT);
+        return;
+    }
+    dhcp_start(&cyw43_state.netif[CYW43_ITF_STA]);    // from the beginning: leave() gave the address up
+    cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);       // power saving delays what comes in
+    last_error = cyw43_arch_wifi_connect_async(net.ssid, net.pass[0] ? net.pass : NULL, auth);
+    enter(last_error ? W_WAIT : W_JOINING);
+}
+
+static void leave(void) {
+    if (client) {
+        client_abort();
+    }
+    if (radio_on) {
+        // give the address up too: on another network the old one would look like being connected
+        struct netif *sta = &cyw43_state.netif[CYW43_ITF_STA];
+        dhcp_release_and_stop(sta);
+        cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    }
+}
+
+static void command(void) {
+    wifi_network_t given;
+    wifi_cmd_t cmd = wifi_parse(line_in, &given);
+    memset(line_in, 0, sizeof line_in);     // don't leave the password about
+    __dmb();
+    line_ready = false;
+    switch (cmd) {
+    case WIFI_CMD_SET:
+        leave();
+        net = given;
+        have_net = true;
+        attempts = joins = 0;
+        last_error = 0;
+        bool saved = flash_store(&net);
+        enter(W_WAIT);
+        since -= WIFI_RETRY_MS;             // at once
+        say_status(saved ? "saved; " : "NOT SAVED (flash error); ");
+        break;
+    case WIFI_CMD_FORGET:
+        leave();
+        memset(&net, 0, sizeof net);
+        have_net = false;
+        bool erased = flash_store(NULL);
+        enter(W_OFF);
+        say_status(erased ? "forgotten; " : "NOT ERASED (flash error); ");
+        break;
+    case WIFI_CMD_STATUS:
+        say_status("");
+        break;
+    case WIFI_CMD_BAD:
+        if (!line_waiting) {
+            snprintf(line_out, sizeof line_out, "[WIFI] bad command\r\n");
+            __dmb();
+            line_waiting = true;
+        }
+        break;
+    case WIFI_CMD_NONE:
+        break;
+    }
+    memset(&given, 0, sizeof given);
+}
+
+void wifi_init(void) {
+    char id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
+    pico_get_unique_board_id_string(id, sizeof id);
+    snprintf(hostname, sizeof hostname, "a2pico-%s", id + sizeof id - 5);
+    for (char *p = hostname; *p; p++) {
+        if (*p >= 'A' && *p <= 'F') {
+            *p += 'a' - 'A';
+        }
+    }
+    // (a firmware that has grown over the record would read its own code there: not a valid record)
+    have_net = (uintptr_t)&__flash_binary_end <= XIP_BASE + WIFI_FLASH_OFFSET && wifi_record_read(flash_record(), &net);
+    if (have_net && a2pico_radio()) {
+        enter(W_WAIT);
+        since -= WIFI_RETRY_MS;
+    }
+}
+
+void wifi_task(void) {
+    if (line_ready) {
+        command();
+    }
+    if (!a2pico_radio()) {
+        return;
+    }
+    if (radio_on) {
+        cyw43_arch_poll();
+        server_task();
+    }
+    int link;
+    switch (state) {
+    case W_OFF:
+        break;
+    case W_WAIT:
+        if (now_ms() - since >= WIFI_RETRY_MS) {
+            join();
+        }
+        break;
+    case W_JOINING:
+        link = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+        if (link == CYW43_LINK_UP) {
+            joins++;
+            last_error = 0;
+            listening = listening || server_start();
+            enter(W_UP);
+        } else if (link < 0 || now_ms() - since > WIFI_JOIN_MS) {
+            last_error = link;              // -1 failed, -2 no such network, -3 wrong password
+            leave();
+            enter(W_WAIT);
+        }
+        break;
+    case W_UP:
+        link = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+        if (link != CYW43_LINK_UP) {
+            last_error = link;
+            leave();
+            enter(W_WAIT);
+        }
+        break;
+    }
+}

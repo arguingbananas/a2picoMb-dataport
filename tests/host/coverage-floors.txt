@@ -4,6 +4,8 @@
    2  dataport/clipdec.c
    0  dataport/dataport.c
    2  dataport/dataport.h
+   0  dataport/dp_net.c
+   0  infra/net/wifi_config.c
    6  mb_core/include/mb_core.h
    0  mb_core/include/ssi263.h
    7  mb_core/include/via6522.h

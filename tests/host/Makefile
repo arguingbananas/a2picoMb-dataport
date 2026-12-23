@@ -6,6 +6,7 @@ SRC := test_mb_core.c stubs.c $(ROOT)/mb_core/src/mb_core.c $(ROOT)/mb_core/src/
        $(ROOT)/mb_core/src/ssi263.c $(ROOT)/mb_core/src/ssi263_synth.c $(ROOT)/mb_core/src/ayumi.c
 
 DP_SRC := test_dataport.c $(ROOT)/dataport/dataport.c $(ROOT)/dataport/clipdec.c
+DPNET_SRC := test_dp_net.c $(ROOT)/dataport/dp_net.c $(ROOT)/dataport/dataport.c $(ROOT)/dataport/clipdec.c
 
 # The replay test uses the real AY synthesis (ay_audio.c) in place of stubs.c's stand-in. Its output
 # is compared bit for bit, so floating point must not be contracted into fused multiply-adds, which
@@ -17,18 +18,34 @@ REPLAY_FLAGS := -ffp-contract=off
 
 # Where the test programs go (the coverage gate builds its own set elsewhere)
 B := .
+TESTS := test_mb_core test_mb_core_wifi test_dataport test_dp_net test_wifi_config test_replay
 
-test: $(B)/test_mb_core $(B)/test_dataport $(B)/test_replay
+test: $(addprefix $(B)/,$(TESTS))
 	$(B)/test_mb_core
+	$(B)/test_mb_core_wifi
 	$(B)/test_dataport
+	$(B)/test_dp_net
+	$(B)/test_wifi_config
 	$(B)/test_replay ../replay
 
 $(B)/test_mb_core: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/mb_core/include -I$(ROOT)/mb_core/src -o $@ $(SRC) -lm
 
+# The same tests on the Wi-Fi build's Core 1 steps (mb_core_timeout_irq)
+$(B)/test_mb_core_wifi: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
+	$(CC) $(CFLAGS) -DA2PICOMB_WIFI=1 -I$(ROOT)/mb_core/include -I$(ROOT)/mb_core/src -o $@ $(SRC) -lm
+
 # The data port, with stand-ins for the a2pico library and the Pico SDK headers it includes.
 $(B)/test_dataport: $(DP_SRC) $(wildcard $(ROOT)/dataport/*.h) $(wildcard dp_stubs/*.h dp_stubs/*/*.h)
 	$(CC) $(CFLAGS) -Idp_stubs -I$(ROOT)/dataport -DDP_TEST_HOOK=dp_test_hook -o $@ $(DP_SRC)
+
+# The same data port built for Wi-Fi, with the network protocol
+$(B)/test_dp_net: $(DPNET_SRC) $(wildcard $(ROOT)/dataport/*.h) $(wildcard dp_stubs/*.h dp_stubs/*/*.h)
+	$(CC) $(CFLAGS) -Idp_stubs -I$(ROOT)/dataport -DA2PICOMB_WIFI=1 -DDP_TEST_HOOK=dp_test_hook -o $@ $(DPNET_SRC)
+
+# The Wi-Fi network's commands and record
+$(B)/test_wifi_config: test_wifi_config.c $(ROOT)/infra/net/wifi_config.c $(ROOT)/infra/net/wifi_config.h
+	$(CC) $(CFLAGS) -I$(ROOT)/infra/net -o $@ test_wifi_config.c $(ROOT)/infra/net/wifi_config.c
 
 $(B)/test_replay: $(REPLAY_SRC) $(wildcard $(ROOT)/mb_core/include/*.h) replay_stubs/pico/stdlib.h
 	$(CC) $(CFLAGS) $(REPLAY_FLAGS) -Ireplay_stubs -I$(ROOT)/mb_core/include -I$(ROOT)/mb_core/src -o $@ $(REPLAY_SRC) -lm
@@ -46,7 +63,7 @@ coverage:
 	python3 coverage.py $(COV)
 
 clean:
-	rm -f test_mb_core test_dataport test_replay
+	rm -f $(TESTS)
 	rm -rf $(COV)
 
 .PHONY: test coverage clean

@@ -8,12 +8,12 @@
 #include <string.h>
 
 // Diagnostic state for Mockingboard state & IRQ inspection
-mb_diag_t mb_diag = {0};
+mb_diag_t MB_BUS_DATA mb_diag = {0};
 
 // 2 VIA instances (Single Mockingboard):
 // mb_vias[0]: VIA #0 ($Cn00-$Cn0F)
 // mb_vias[1]: VIA #1 ($Cn80-$Cn8F)
-via6522_t mb_vias[MB_NUM_VIAS];
+via6522_t MB_BUS_DATA mb_vias[MB_NUM_VIAS];
 
 _Static_assert(sizeof(via6522_t) == 32, "via6522_t: 32 bytes, so the bus code indexes it with a shift");
 
@@ -22,9 +22,9 @@ audio_queue_t mb_audio_queues[MB_NUM_QUEUES];
 
 // SSI-263A speech chip bus interface state ($Cn40-$Cn7F)
 ssi263_t mb_ssi263;
-uint32_t mb_ssi263_ca1_seen;
-bool mb_tick_pending_irq;
-volatile bool mb_reset_pending;
+uint32_t MB_BUS_DATA mb_ssi263_ca1_seen;
+bool MB_BUS_DATA mb_tick_pending_irq;
+volatile bool MB_BUS_DATA mb_reset_pending;
 static mb_time_us_fn_t mb_time_us;
 
 void mb_core_set_time_source(mb_time_us_fn_t fn) {

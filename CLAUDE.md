@@ -16,6 +16,9 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
 - Python 3.12 or newer for the test tools (`tests/timing`, `tests/hardware`; requirements files
   there). Host C compiler for `tests/host`.
 
+- The Wi-Fi variant (`-DA2PICOMB_WIFI=ON`: `infra/net`, `dataport/dp_net.c`) is experimental and off by
+  default. Never put a real network's name or password in code, logs, docs or commits.
+
 ## Commands
 
     cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DCMAKE_BUILD_TYPE=Release
@@ -30,7 +33,7 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
     python3 tests/check_warnings.py build.log                    # no new compiler warnings
 
 CI (`.github/workflows/ci.yml`) runs the host tests (also under ASan/UBSan, and the coverage gate), the clip
-tests, the 6502 programs' assembly, all three variants
+tests, the 6502 programs' assembly, all the variants
 with the warnings check, read latency, and actionlint. There is no formatter. Python lint:
 `ruff check --select E9,F tests/ tools/ demo/` if ruff is available (not enforced in CI).
 

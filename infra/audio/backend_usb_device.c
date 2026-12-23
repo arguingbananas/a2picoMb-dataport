@@ -9,6 +9,9 @@
 #include "mb_core.h"
 #include "tusb.h"
 #include "usb_dev_telemetry.h"
+#if A2PICOMB_WIFI
+#include "wifi.h"
+#endif
 #ifdef USB_DEV_SELFTEST
 #include "usb_dev_selftest.h"
 #endif
@@ -149,6 +152,14 @@ static void prefill_ringbuf_to_target(void) {
         produce_and_push_48k_chunk();
     }
 }
+
+#if A2PICOMB_WIFI
+void usb_audio_top_up(void) {
+    if (usb_dev_initialized && usb_dev_mounted && !usb_dev_reset_requested) {
+        prefill_ringbuf_to_target();
+    }
+}
+#endif
 
 /* Tier 1 hook: wake Tier 2 user IRQ whenever TinyUSB queues a hardware event */
 void tud_event_hook_cb(uint8_t rhport, uint32_t eventid, bool in_isr) {

@@ -78,14 +78,14 @@ python3 tests/host/coverage.py tests/host/build-coverage --missing   # and list 
 
 Builds the host test programs again with GCC's coverage counters, adds up which lines of the
 firmware's sources they ran between them, and fails if any file has more lines left out than
-`coverage-floors.txt` allows or isn't listed there, or if a source file isn't in any test program. So new code in `mb_core` or `dataport` that no
-test runs fails CI, and so does a test that is dropped. The floors count lines left out, not a
+`coverage-floors.txt` allows or isn't listed there, or if a source file isn't in any test program. So new code in
+`mb_core` or `dataport` that no test runs fails CI, and so does a test that is dropped. The floors count lines left out, not a
 percentage, so a big file gives no room to hide new ones. After adding tests, lower the floors with
 `--update`; raising one needs a reason in the commit.
 
 It says which lines ran, not whether a test would notice them going wrong (the replay's planted
-faults above are for that), and it covers only the files the host tests compile: `board.c`, `infra/`
-and `dp_window.c` need the card. The largest part left out is `ay_audio.c`'s statistics, which only
+faults above are for that), and it covers only the files the host tests compile: `board.c`,
+`dp_window.c` and `infra/`, all but `wifi_config.c`, need the card. The largest part left out is `ay_audio.c`'s statistics, which only
 diagnostic builds read.
 
 ## 2. Core 1 read latency: `tests/timing/read_latency.py`
@@ -144,6 +144,10 @@ Unicorn doesn't have, are replaced by one-cycle `nop.w` at load.
 The "T1 a period overdue" state (latch 2, Core 1 more than a period behind) takes the rare path of
 the T1 count; two or more periods behind also needs a division (about 10 cycles more), which only
 a latch of a few cycles or a stall of Core 1 can cause, and isn't measured.
+
+**The Wi-Fi build** has its own limit (108) and `WIFI_BASELINE`, and the test also times every piece of
+beginning and ending a network upload (`dp_net_req`). This model has no other traffic on the memory
+buses, and that is what matters there: see "Under Wi-Fi traffic" in section 3.
 
 ### The PIO programs and DMA, simulated: `tests/pio/test_pio.py`
 
@@ -228,6 +232,39 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
   (tune left), 5.4-5.5% (tune right, a bass and an arpeggio beating), 2.6% and 1.7% (groove),
   spectrograms 0.965-0.998, overall level card/host 0.99-1.01. A right channel 20 ms late gives 9-15%,
   or a spectrogram of 0.70 for the groove; a note in eight at half level gives 7-9%.
+
+- **`livestream.s` + `livestream_check.py`** (Wi-Fi builds): does every byte of a live stream reach the
+  6502, once and in order? Streams random bytes, up to 2 MB, and compares two check bytes the 6502 makes
+  for each 256-byte page; `--pause` makes the 6502 slow, so the card has to hold the computer back, and
+  `--break-at` cuts the connection. `viatimer_check.py --irq` enables the timers' interrupts on the
+  VIA, the case in which the card has most to do in the cycle of a time-out.
+
+### Under Wi-Fi traffic
+
+On a II+ with an A2Pico2 Lite W, 22-23 Dec 2026. *Heavy*: 1,400-byte pings every 2 ms (700 KB/s each way) and
+210 KB uploads back to back, far more than any real use. *Like a live stream*: such pings at 100 KB/s.
+Runs of `viatimer_check.py` (369 samples) with a sample wrong, a read in the very cycle of a
+time-out (once, 3 cycles later), answered too late:
+
+| Core 1's code | heavy | heavy, `--irq` | like a live stream, `--irq` |
+|---|---|---|---|
+| as in the other builds | 13 of 60 | | |
+| its data in a memory bank of its own (`MB_BUS_DATA`) | 6 of 60 | | |
+| also the IRQ line raised in the same step as the time-out | 0 of 120 | 5 of 240 | 1 of 240 |
+| the line raised first, in a step of its own (`mb_core_timeout_irq`) | 0 of 120 | 1 of 240 | 0 of 240 |
+| the same, final build (main loop on its own stack) | 0 of 552 | 14 of 552 | 3 of 240 |
+
+The last is what the build has: only the network's code differs from the row above, so how often it
+happens also depends on how the code lies in memory, or on chance. Its heavy runs are from a 4-hour soak. Release 2026-12-11-dp3, without Wi-Fi: 0 of 240 with `--irq`. The bus
+code of the builds without Wi-Fi is the same, byte for byte, as before the option was added. Not tested:
+time-outs of both VIAs in the same cycle, under traffic.
+
+Sound: without filling the sound buffer after every packet (`packet_then_sound` in `infra/net/wifi.c`),
+heavy traffic broke it up (`ay_samples.py` 65%, `replay_check.py` failed). With it: 98% and both
+recordings pass.
+
+The main loop has a stack of its own (`wifi_run()`), and `dpwifi.py status --usb` shows the most of it
+ever used: 3,584 of 8,192 bytes, after another device claimed the card's mDNS name while it joined.
 
 Code run through the a2kit receiver must return with carry clear (`CLC`, `RTS`); with carry set
 the receiver drops to the Monitor.
@@ -321,6 +358,12 @@ These are a2picoMb-dataport's, not upstream a2picoMb's.
   ID, uploads (checked OK, damaged, too big), the `$C0nE` stream and its rewind, the `$C800`
   window serving every frame, underruns, and a new upload begun at the moments Core 0 publishes
   its verdict on the last one (`DP_TEST_HOOK`), which must not be lost.
+- **`tests/host/test_dp_net.c`, `test_wifi_config.c`** (run by `make -C tests/host`): the Wi-Fi build's
+  protocol and data port side (uploads whole, in pieces, damaged and too big; a computer that goes away
+  at any point; an upload by the 6502 at the same time; live streams with a fast and a slow reader,
+  their end and their breaking off), and its settings (the USB commands and the record in flash). The
+  mb_core tests also run a second time with that build's Core 1 steps (`test_mb_core_wifi`). The radio
+  and lwIP themselves (`infra/net/wifi.c`) are only tested on the card.
 - **`tests/clips`** (`make -C tests/clips`): the clip formats of `tools/a2pc.py` and `tools/a2pd.py` on
   synthetic clips: round trips, the same version 1 clip through the card's own decoder
   (`dataport/clipdec.c`), damaged and short clips refused, and version 2's sync bytes and screen holes.

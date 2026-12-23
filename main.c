@@ -17,10 +17,43 @@
 #if A2PICOMB_DATAPORT
 #include "dataport.h"
 #endif
+#if A2PICOMB_WIFI
+#include "wifi.h"
+#endif
 #if SSI263_ENABLE_MOCK
 #include "ssi263_mock.h"
 #endif
 #include "phi0_counter.h"
+
+static void main_loop(void) {
+    while (true) {
+        audio_sink_task();
+
+#if SSI263_ENABLE_MOCK
+        int ch = getchar_timeout_us(0);
+        if (ch != PICO_ERROR_TIMEOUT) {
+            ssi263_mock_handle_char((char)ch, audio_sink_can_accept_samples(1));
+        }
+        ssi263_mock_task(time_us_64());
+#endif
+
+        if (!audio_sink_handles_core_task()) {
+            mb_core_task();
+        }
+
+#if A2PICOMB_DATAPORT
+        dp_task();
+#endif
+#if A2PICOMB_WIFI
+        wifi_task();
+#endif
+
+        if (reset) {
+            reset = false;
+            printf(" RESET ");
+        }
+    }
+}
 
 int main(void) {
     stdio_init_all();
@@ -47,34 +80,19 @@ int main(void) {
         printf("[AUDIO] Failed to initialize audio sink backend\n");
     }
 
+#if A2PICOMB_WIFI
+    wifi_init();
+#endif
+
 #if SSI263_ENABLE_MOCK
     ssi263_mock_print_help();
 #endif
 
-    while (true) {
-        audio_sink_task();
-
-#if SSI263_ENABLE_MOCK
-        int ch = getchar_timeout_us(0);
-        if (ch != PICO_ERROR_TIMEOUT) {
-            ssi263_mock_handle_char((char)ch, audio_sink_can_accept_samples(1));
-        }
-        ssi263_mock_task(time_us_64());
+#if A2PICOMB_WIFI
+    wifi_run(main_loop);          // on a stack of its own, big enough for the network
+#else
+    main_loop();
 #endif
-
-        if (!audio_sink_handles_core_task()) {
-            mb_core_task();
-        }
-
-#if A2PICOMB_DATAPORT
-        dp_task();
-#endif
-
-        if (reset) {
-            reset = false;
-            printf(" RESET ");
-        }
-    }
 
     return 0;
 }

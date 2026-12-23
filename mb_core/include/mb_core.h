@@ -214,22 +214,55 @@ static __always_inline bool mb_core_step_irq(int *irq_level) {
     return true;
 }
 
+// Wi-Fi builds: before the work of a time-out that sets IFR bits 'flag' of VIA 'i', raise the IRQ line if
+// they are enabled and it isn't up yet; then that was this step, and the next one does the time-out. The
+// other builds do the time-out first and work the line out again after it (mb_core_step_irq), which takes
+// longer than either step here: with the network's traffic slowing Core 1 a little, it could still be
+// at it when the Apple II read the VIA in the time-out's own cycle, and the answer came too late. A
+// read in between is right too: it allows for a time-out that is due (via6522_ifr_now()).
+static __always_inline bool mb_core_timeout_irq(int i, uint32_t flag, int *irq_level) {
+#if A2PICOMB_WIFI
+    if (!mb_diag.irq_line_asserted && (mb_vias[i].ier & flag)) {
+        mb_diag.irq_line_asserted = true;   // (irq_assert_count, which nothing reads, isn't kept here)
+        *irq_level = 1;
+        return true;
+    }
+#else
+    (void)i;
+    (void)flag;
+    (void)irq_level;
+#endif
+    return false;
+}
+
 // A T1 time-out of VIA 'i' due by cycle 'now'.
-static __always_inline bool mb_core_step_t1(int i, uint32_t now) {
+static __always_inline bool mb_core_step_t1(int i, uint32_t now, int *irq_level) {
     if (__builtin_expect(!via6522_reached(now, mb_vias[i].t1_due), 1)) {
         return false;
     }
+    if (mb_core_timeout_irq(i, mb_vias[i].t1_flag, irq_level)) {
+        return true;
+    }
+#if A2PICOMB_WIFI
+    via6522_t1_timeout(&mb_vias[i]);
+#else
     mb_tick_pending_irq |= via6522_t1_timeout(&mb_vias[i]);
+#endif
     return true;
 }
 
 // A T2 time-out of VIA 'i' due by cycle 'now'.
-static __always_inline bool mb_core_step_t2(int i, uint32_t now) {
+static __always_inline bool mb_core_step_t2(int i, uint32_t now, int *irq_level) {
     if (__builtin_expect(!via6522_t2_due(&mb_vias[i], now), 1)) {
         return false;
     }
+    if (mb_core_timeout_irq(i, 0x20, irq_level)) {
+        return true;
+    }
     via6522_t2_timeout(&mb_vias[i]);
+#if !A2PICOMB_WIFI
     mb_tick_pending_irq = true;
+#endif
     return true;
 }
 
@@ -248,8 +281,8 @@ static __always_inline bool mb_core_step_ssi(void) {
 // One piece of the work due by cycle 'now', in this order: the IRQ line, T1 VIA 0, T1 VIA 1, T2
 // VIA 0, T2 VIA 1, the SSI-263A strobe. Returns false when there was nothing to do.
 static __always_inline bool mb_core_tick_step(uint32_t now, int *irq_level) {
-    return mb_core_step_irq(irq_level) || mb_core_step_t1(0, now) || mb_core_step_t1(1, now) ||
-           mb_core_step_t2(0, now) || mb_core_step_t2(1, now) || mb_core_step_ssi();
+    return mb_core_step_irq(irq_level) || mb_core_step_t1(0, now, irq_level) || mb_core_step_t1(1, now, irq_level) ||
+           mb_core_step_t2(0, now, irq_level) || mb_core_step_t2(1, now, irq_level) || mb_core_step_ssi();
 }
 
 // All the steps due by cycle 'now'. Returns the new IRQ line level if it changed, or -1.

@@ -43,6 +43,10 @@ option(A2PICOMB_DATAPORT "Add the data port to the USB_DEVICE firmware (a2picoMb
 # where Core 1 serves the whole window as before. Ignored in builds without the data port.
 option(A2PICOMB_DMA_WINDOW "Serve the data port's $C800-$CBFF window by DMA (data port builds; on a Lite without the radio Core 1 serves it)" ON)
 
+# The data port over Wi-Fi (infra/net/wifi.h, tools/dpwifi.py): clips and live data from a computer on
+# the network, for boards with the radio. Builds a2picoMb-USB-DEV-DP-WIFI_<VERSION>.uf2. Needs the data port.
+option(A2PICOMB_WIFI "Add Wi-Fi uploads and live streaming to the data port (data port builds)" OFF)
+
 # Test registers: the Apple II reads the PHI0 cycle counter at $Cn90-$Cn93 (tests/hardware/phi0test.s).
 option(A2PICOMB_PHI0_TESTREGS "Let the Apple II read the PHI0 cycle counter at $Cn90-$Cn93 (for tests)" OFF)
 option(USB_DEV_SELFTEST "Build standalone USB Audio Device self-test firmware (a2picoMb-USB-DEV-TEST_<VERSION>.uf2)" ON)
@@ -144,6 +148,27 @@ function(a2picomb_configure_target tgt backend enable_mock)
                 target_sources(${tgt} PRIVATE dataport/dp_window.c)
                 target_compile_definitions(${tgt} PRIVATE A2PICOMB_DMA_WINDOW=1)
             endif ()
+            if (A2PICOMB_WIFI)
+                target_include_directories(${tgt} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/infra/net)
+                target_sources(${tgt} PRIVATE
+                        dataport/dp_net.c
+                        infra/net/wifi.c
+                        infra/net/wifi_config.c
+                        )
+                target_link_libraries(${tgt} PRIVATE
+                        pico_cyw43_arch_lwip_poll
+                        pico_lwip_mdns
+                        hardware_flash
+                        )
+                # The radio's SPI at 200 / 3 MHz / 2 as in the Bluetooth build; a 4 KB stack for lwIP
+                target_compile_definitions(${tgt} PRIVATE
+                        A2PICOMB_WIFI=1
+                        CYW43_PIO_CLOCK_DIV=3
+                        CYW43_WL_GPIO_LED_PIN=0
+                        PICO_STACK_SIZE=0x1000
+                        PICO_CORE1_STACK_SIZE=0x800     # as before; MB_BUS_DATA shares its bank
+                        )
+            endif ()
         endif ()
     else ()
         message(FATAL_ERROR "Unknown backend '${backend}' passed to a2picomb_configure_target")
@@ -163,13 +188,17 @@ endif ()
 
 # USB Audio Device firmware (a2picoMb-USB-DEV_<VERSION>.uf2)
 if (A2PICOMB_AUDIO_BACKEND STREQUAL "USB_DEVICE" OR A2PICOMB_AUDIO_BACKEND STREQUAL "ALL")
-    if (A2PICOMB_DATAPORT AND A2PICOMB_DMA_WINDOW)
-        set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV-DP_${VERSION}")
-    elseif (A2PICOMB_DATAPORT)
-        set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV-DP-NODMA_${VERSION}")
-    else ()
-        set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV_${VERSION}")
+    set(USB_DEV_TARGET_NAME "${PROJECT_NAME}-USB-DEV")
+    if (A2PICOMB_DATAPORT)
+        string(APPEND USB_DEV_TARGET_NAME "-DP")
+        if (NOT A2PICOMB_DMA_WINDOW)
+            string(APPEND USB_DEV_TARGET_NAME "-NODMA")
+        endif ()
+        if (A2PICOMB_WIFI)
+            string(APPEND USB_DEV_TARGET_NAME "-WIFI")
+        endif ()
     endif ()
+    string(APPEND USB_DEV_TARGET_NAME "_${VERSION}")
     a2picomb_configure_target(${USB_DEV_TARGET_NAME} "USB_DEVICE" OFF)
 
     # Standalone Core 0 Stage 0-2 self-test firmware (a2picoMb-USB-DEV-TEST_<VERSION>.uf2)

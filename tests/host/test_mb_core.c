@@ -171,6 +171,16 @@ static void test_t2_one_shot(void) {
     CHECK((rd(RIGHT, IFR) & 0x20) == 0, "reading T2C-L clears IFR5");
     ticks(70000);                                     /* T2 rolls over at $FFFF: no second flag */
     CHECK((rd(RIGHT, IFR) & 0x20) == 0, "T2 one-shot: no second IFR5 on roll-over");
+
+    /* with its interrupt on: IFR5 and bit 7, and the IRQ line until the flag is cleared */
+    wr(RIGHT, IER, 0xA0);
+    wr(RIGHT, T2CL, 3); wr(RIGHT, T2CH, 0);
+    CHECK(!mb_core_get_irq(), "no IRQ before T2 times out");
+    ticks(10);
+    CHECK(rd(RIGHT, IFR) == 0xA0 && mb_core_get_irq(), "T2's IRQ (IFR %02X)", rd(RIGHT, IFR));
+    rd(RIGHT, T2CL);
+    ticks(1);
+    CHECK((rd(RIGHT, IFR) & 0xA0) == 0 && !mb_core_get_irq(), "IRQ released once T2C-L is read");
 }
 
 static void test_full_range_timers(void) {

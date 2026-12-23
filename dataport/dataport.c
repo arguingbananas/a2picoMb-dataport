@@ -39,11 +39,128 @@ volatile uint32_t dp_rd;          // the block being served since the last resta
 volatile bool dp_active;          // the $C800 window is this card's
 volatile uint32_t dp_slen;        // stream length (Core 0 writes; Core 1 zeroes it when an upload begins)
 uint32_t dp_spos;                 // stream position (Core 1)
+#if A2PICOMB_WIFI
+volatile uint32_t dp_net_req, dp_net_gen, dp_net_len, dp_live_wr;
+volatile bool dp_live, dp_net_live;
+#endif
 const uint8_t *dp_cur = dp_ring[0];
 uint32_t dp_underruns;
 uint8_t dp_len_snap[3];
 // In RAM, like everything the bus path reads: a flash (XIP) cache miss would make the read late.
 uint8_t __not_in_flash("dp_id") dp_id[0x30] = { 'A', '2', 'D', '3' };
+
+#if A2PICOMB_WIFI
+// Core 1: beginning and ending a network upload (dp_net_step()), as dp_begin() and dp_commit() do for
+// the 6502. An Apple II read that arrives meanwhile waits for the piece under way, so there are many
+// small ones, each its own function, none longer than a timer's time-out (tests/timing/read_latency.py
+// measures them). The 6502 can see the data port between two of them: from the first on in state
+// DP_UP_NET, and with no clip from the second. If the 6502 begins an upload of its own in between, that
+// one takes over and the rest is dropped (dp_net_ours()). In RAM, like all that Core 1 runs.
+#define NET_PIECE(name) static void __not_in_flash_func(name)(void)
+
+static __always_inline void net_next(uint32_t req) {    // DP_REQ_NONE: done, Core 0 goes on
+    __dmb();
+    dp_net_req = req;
+}
+
+static __always_inline bool net_ours(void) {
+    if (dp_up_gen == dp_net_gen) {
+        return true;
+    }
+    net_next(DP_REQ_NONE);
+    return false;
+}
+
+NET_PIECE(net_begin) {
+    uint32_t gen = dp_up_gen + 1;
+    dp_up_gen = gen;                        // (Core 0 drops any verdict on the last upload;
+    __dmb();                                //  seen before the state changes)
+    dp_net_gen = gen;
+    dp_up_state = DP_UP_NET;
+    net_next(DP_REQ_BEGIN_2);
+}
+NET_PIECE(net_begin_2) {
+    if (net_ours()) {
+        dp_nframes = 0;
+        dp_slen = 0;
+        dp_live = false;
+        net_next(DP_REQ_BEGIN_3);
+    }
+}
+NET_PIECE(net_begin_3) {
+    if (net_ours()) {
+        dp_spos = 0;
+        dp_rd = 0;
+        dp_up_len = 0;
+        net_next(DP_REQ_BEGIN_4);
+    }
+}
+NET_PIECE(net_begin_4) {
+    if (net_ours()) {
+        dp_cur = dp_ring[0];
+        net_next(DP_REQ_BEGIN_5);
+    }
+}
+NET_PIECE(net_begin_5) {                    // (right whoever's upload it is)
+    dp_window_sync();
+    net_next(dp_net_live ? DP_REQ_LIVE : DP_REQ_NONE);
+}
+NET_PIECE(net_live) {
+    if (net_ours()) {
+        dp_live_wr = 0;                     // (not before: $C0n7 would count from it in the last stream)
+        dp_live = true;                     // (before dp_slen, which alone would mean a clip: 255 pages)
+        net_next(DP_REQ_LIVE_2);
+    }
+}
+NET_PIECE(net_live_2) {
+    if (net_ours()) {
+        dp_slen = DP_LIVE_RING;
+        dp_up_state = DP_UP_LIVE;
+        net_next(DP_REQ_NONE);
+    }
+}
+NET_PIECE(net_commit) {
+    if (net_ours()) {
+        if (dp_net_live) {
+            dp_up_state = DP_UP_LIVE_END;
+            net_next(DP_REQ_NONE);
+        } else {
+            dp_up_len = dp_net_len;
+            net_next(DP_REQ_COMMIT_2);
+        }
+    }
+}
+NET_PIECE(net_commit_2) {
+    if (net_ours()) {
+        dp_commit();
+        net_next(DP_REQ_NONE);
+    }
+}
+NET_PIECE(net_abort) {                      // What has come in of a live stream can still be read: the
+    if (net_ours()) {                       // 6502 may be in the middle of pages $C0n7 told it of
+        dp_up_state = DP_UP_BAD;
+        net_next(DP_REQ_NONE);
+    }
+}
+
+void (*const __not_in_flash("dp_net_pieces") dp_net_pieces[])(void) = {
+    [DP_REQ_BEGIN] = net_begin, [DP_REQ_BEGIN_2] = net_begin_2, [DP_REQ_BEGIN_3] = net_begin_3,
+    [DP_REQ_BEGIN_4] = net_begin_4, [DP_REQ_BEGIN_5] = net_begin_5,
+    [DP_REQ_LIVE] = net_live, [DP_REQ_LIVE_2] = net_live_2,
+    [DP_REQ_COMMIT] = net_commit, [DP_REQ_COMMIT_2] = net_commit_2, [DP_REQ_ABORT] = net_abort,
+};
+
+uint32_t __noinline __not_in_flash_func(dp_pages)(void) {
+    if (!dp_live) {
+        return dp_slen ? 255 : 0;
+    }
+    int32_t n = (int32_t)(dp_live_wr - dp_spos);
+    if (n < 0) {
+        n += DP_LIVE_RING;
+    }
+    return n >= 0xFF00 ? 255 : (uint32_t)n >> 8;
+}
+#endif
 
 static uint8_t page[A2PC_FRAME];
 static a2pc_t dec;
@@ -87,8 +204,13 @@ static bool __noinline __not_in_flash_func(publish)(uint32_t state, uint32_t nfr
 }
 
 void dp_task(void) {
+#if A2PICOMB_WIFI
+    if (dp_net_req != DP_REQ_NONE) {            // Core 1 is about to begin or end a network upload
+        return;                                 // (microseconds): so publish() never meets one
+    }
+#endif
     uint32_t st = dp_up_state;
-    if (st == DP_UP_RECEIVING || st == DP_UP_TOO_BIG) {
+    if (st == DP_UP_RECEIVING || st >= DP_UP_TOO_BIG) {     // (or from the network, or live)
         have = false;                           // Core 1 is overwriting the clip buffer: hands off
         checking = false;
     } else if (st == DP_UP_CHECKING) {

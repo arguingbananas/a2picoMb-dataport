@@ -11,11 +11,15 @@ an extra build option. Upstream changes are merged in from time to time.
 
 ## What it adds
 
-A build option, `A2PICOMB_DATAPORT`, that makes a third variant:
+A build option, `A2PICOMB_DATAPORT`, that makes a third variant, and `A2PICOMB_WIFI`, which makes a fourth:
 
 | Variant | `.uf2` File | Hardware | Audio |
 | --- | --- | --- | --- |
 | **USB-DEV-DP** | `a2picoMb-USB-DEV-DP_<VERSION>.uf2` | as USB-DEV | USB Audio, as USB-DEV |
+
+| **USB-DEV-DP-WIFI** | `a2picoMb-USB-DEV-DP-WIFI_<VERSION>.uf2` | with the radio only: Pico 2 W / A2Pico2Lite W or A2Pico2 WE | as USB-DEV |
+
+The third one is the data port with Wi-Fi: see "Wi-Fi" below. It is experimental, and not in the releases.
 
 USB audio only for now: the data port needs about 390 KB of RAM for an uploaded clip and its
 decoding buffers, and the Bluetooth build doesn't leave that free.
@@ -34,7 +38,8 @@ slot, with `n` the slot number (`$C0n0` meaning `$C080 + 16n`):
 | `$C0n5/6` | read: underruns, low/high |
 | `$C0n8` | write: the next byte of an upload |
 | `$C0n9` | write: 1 begins an upload, 2 commits it |
-| `$C0nA` | read: upload status: 0 none, 1 receiving, 2 checking, 3 OK, 4 bad, 5 too big |
+| `$C0nA` | read: upload status: 0 none, 1 receiving, 2 checking, 3 OK, 4 bad, 5 too big; Wi-Fi: 6 receiving, 7 live stream, 8 live stream, all received |
+| `$C0n7` | read (Wi-Fi builds): 256-byte pages that can be read from `$C0nE` now, up to 255 |
 | `$C0nB-D` | read: bytes received, low byte first (`$C0nB` latches) |
 | `$C0nE` | read: the next byte of the clip's payload, for players that decode on the Apple II |
 | `$C0nF` | write: rewind that byte stream |
@@ -65,6 +70,33 @@ cycle, on a real Apple II.
 mb_core host tests and read-latency check pass (VIA reads take as long as without the data port);
 a 7-hour soak played the Apple-decodes music video 522 times with every frame and every note right.
 
+### Wi-Fi (experimental)
+
+On a card with the radio, the `USB-DEV-DP-WIFI` firmware (`-DA2PICOMB_WIFI=ON`) takes clips from a
+computer on the network instead of through the Apple II's serial line, and can feed the `$C0nE` byte
+stream live, for video or data of any length. The Mockingboard, USB audio and everything above work as
+before. On an Apple II+ with an A2Pico2 Lite W, December 2026:
+
+| | through the serial line | Wi-Fi |
+| --- | --- | --- |
+| a 210 KB clip | 53 s | under 0.3 s |
+| a stream read by the 6502 | 11.5 KB/s | as fast as the 6502 reads: 96 KB/s of raw hi-res pictures, 11.7 a second |
+
+`tools/dpwifi.py` sets the network (over the card's USB cable, once) and sends clips and streams;
+`dplive` shows live pictures. See [`tools/README.md`](tools/README.md#wi-fi). Things to know:
+
+- **Anyone on the same network can send the card a clip or a stream**: port 6502 has no password. They
+  can't change its settings. Use it on a network you trust.
+- **The Wi-Fi password is stored in the card's flash, not encrypted.** `dpwifi.py forget` erases it;
+  putting other firmware on the card doesn't.
+- 2.4 GHz networks with a WPA2 or WPA3 password, or open ones. No network is set at first, and the radio
+  stays off until one is.
+- While the network is busy, a read of a VIA in the very cycle its timer runs out can, rarely, be answered
+  too late, so that the 6502 reads a wrong value. With the timers' interrupts on, 1 to 3 in 100 runs of
+  the VIA timer test (369 reads each, aimed at that moment) had one, at the rate of a live stream as well;
+  with interrupts off, none had. See `tests/README.md`, "Under Wi-Fi traffic".
+- Only tested on an A2Pico2 Lite W, on one Apple II+, with one access point, WPA2.
+
 ## Build
 
 You need:
@@ -88,7 +120,7 @@ The data port's `$C800-$CBFF` window is answered by DMA instead of Core 1
 the radio the firmware serves the window from Core 1 by itself. Add `-DA2PICOMB_DMA_WINDOW=OFF` to
 leave the window to Core 1 on every board (`a2picoMb-USB-DEV-DP-NODMA_<VERSION>.uf2`). The DMA
 window has only been tested on an A2Pico2 Lite W; on other boards, try the NODMA build if pictures
-come out wrong, and please open an issue. Leave out `-DA2PICOMB_DATAPORT=ON` for upstream's plain
+come out wrong, and please open an issue. Add `-DA2PICOMB_WIFI=ON` for the Wi-Fi variant. Leave out `-DA2PICOMB_DATAPORT=ON` for upstream's plain
 USB-DEV firmware, or use `-DA2PICOMB_AUDIO_BACKEND=BTSTACK` for the Bluetooth one (without the data
 port). `tests/README.md` describes all the tests.
 
