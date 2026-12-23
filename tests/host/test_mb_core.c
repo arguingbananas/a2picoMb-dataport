@@ -631,6 +631,136 @@ static void test_reset_from_the_reset_line(void) {
     CHECK(!mb_reset_pending, "the request is cleared");
 }
 
+/* ---- SSI-263A speech chip ($Cn40-$Cn44; its A/!R pin drives CA1 of the right VIA) ---- */
+enum { DURPHON = 0x40, INFLECT = 0x41, RATEINF = 0x42, CTRLAMP = 0x43, FILFREQ = 0x44 };
+static uint64_t speech_us;
+static uint64_t speech_time(void) { return speech_us; }
+static void speech_after(uint32_t us) { speech_us += us; mb_core_task(); tick(); }
+
+/* A chip out of power-down in 'mode' (DR1:DR0 as CTL falls), with the shortest frame (rate 15). */
+static void speech_start(int mode) {
+    fresh();
+    mb_core_set_time_source(speech_time);
+    speech_us = 5000000;
+    mb_core_task();
+    ssi263_bus_write(RATEINF, 0xF0);
+    ssi263_bus_write(DURPHON, (uint8_t)(mode << 6));
+    ssi263_bus_write(CTRLAMP, 0x7C);
+    speech_after(0);
+}
+
+static void test_speech_phoneme_and_irq(void) {
+    /* a frame is 4096 x (16 - rate) clocks of 1.022727 MHz: 4,005 us at rate 15 */
+    speech_start(3);
+    CHECK(mb_core_ssi263_is_active() && !(ssi263_bus_read(DURPHON) & 0x80), "speaking: D7 clear");
+    wr(RIGHT, PCR, 0x00);
+    wr(RIGHT, IER, 0x82);
+    speech_after(4100);
+    CHECK((ssi263_bus_read(DURPHON) & 0x80) && !mb_core_ssi263_is_active(), "phoneme over: D7 set");
+    CHECK((rd(RIGHT, IFR) & 0x82) == 0x82 && mb_core_get_irq(), "and CA1 raised the interrupt");
+    CHECK((rd(LEFT, IFR) & 0x7F) == 0, "on the right VIA only");
+    wr(RIGHT, IFR, 0x02);
+
+    /* The next phoneme shows busy at once, before Core 0 has seen the write; its length follows DUR */
+    ssi263_bus_write(DURPHON, 0x00 | 0x0E);
+    for (int reg = 0x40; reg < 0x48; reg++) {
+        CHECK(!(ssi263_bus_read(reg) & 0x80), "busy as soon as it is written (register %02X)", reg);
+    }
+    speech_after(0);
+    speech_after(15900);
+    CHECK(mb_core_ssi263_is_active(), "DUR 0 lasts four frames: not over at 15.9 ms");
+    speech_after(200);
+    CHECK(!mb_core_ssi263_is_active() && (rd(RIGHT, IFR) & 0x02), "over at 16.1 ms");
+
+    /* the other edge, for software that sets PCR bit 0 */
+    wr(RIGHT, IFR, 0x02);
+    wr(RIGHT, PCR, 0x01);
+    ssi263_bus_write(DURPHON, 0xC0);
+    speech_after(0);
+    CHECK(rd(RIGHT, IFR) & 0x02, "PCR bit 0: the flag comes as the pin goes high (busy)");
+}
+
+static void test_speech_modes_and_power_down(void) {
+    speech_start(1);                            /* frame timing: DUR doesn't lengthen it */
+    ssi263_bus_write(DURPHON, 0x0E);
+    speech_after(0);
+    speech_after(4100);
+    CHECK(!mb_core_ssi263_is_active(), "mode 1 ends after one frame");
+
+    speech_start(0);                            /* A/R off: nothing to report */
+    CHECK(!mb_core_ssi263_is_active(), "mode 0 times no phoneme");
+    speech_after(100000);
+    CHECK(!(ssi263_bus_read(DURPHON) & 0x80) && !(rd(RIGHT, IFR) & 0x02), "and never asks for the next");
+
+    speech_start(3);
+    speech_after(4100);
+    CHECK(ssi263_bus_read(CTRLAMP) & 0x80, "ready");
+    ssi263_bus_write(CTRLAMP, 0x80);
+    speech_after(0);
+    CHECK(!(ssi263_bus_read(CTRLAMP) & 0x80) && !mb_core_ssi263_is_active(), "power-down drops the request");
+}
+
+static void test_speech_queue_and_reset(void) {
+    speech_start(3);
+    uint32_t done = mb_ssi263.events_processed;
+    for (int i = 0; i < SSI263_QUEUE_CAPACITY + 3; i++) {
+        ssi263_bus_write(0x47, (uint8_t)i);     /* 5-7 are the filter register again */
+    }
+    CHECK(mb_ssi263.overflow_count == 3, "a full queue drops writes and counts them (%u)",
+          (unsigned)mb_ssi263.overflow_count);
+    speech_after(0);
+    CHECK(mb_ssi263.events_processed - done == SSI263_QUEUE_CAPACITY &&
+          mb_ssi263.regs[SSI263_REG_FILFREQ] == SSI263_QUEUE_CAPACITY - 1, "the rest are applied in order");
+
+    ssi263_bus_write(FILFREQ, 0x55);
+    mb_core_reset();
+    speech_after(0);
+    CHECK(mb_ssi263.regs[SSI263_REG_FILFREQ] == 0 && mb_ssi263.power_down && !mb_core_ssi263_is_active(),
+          "a reset powers it down, and what was queued before it is dropped");
+}
+
+/* RMS of 'n' samples of the phoneme now in the chip; peak and any NaN in *peak */
+static double speech_level(int n, float *peak) {
+    double sum = 0;
+    *peak = 0;
+    for (int i = 0; i < n; i++) {
+        float x = ssi263_render_sample(&mb_ssi263);
+        if (!(x > -*peak && x < *peak)) *peak = x < 0 ? -x : x;
+        sum += (double)x * x;
+    }
+    return sum / n;
+}
+
+static void test_speech_sound(void) {
+    /* Not a check of how it sounds (there is no recording to compare with): that every phoneme makes
+     * bounded sound or none, as the chip's table says, in both pitch modes. */
+    static float out[256];
+    for (int mode = 1; mode <= 3; mode += 2) {
+        int voiced = 0, quiet = 0;
+        for (int ph = 0; ph < SSI263_PHONEME_COUNT; ph++) {
+            speech_start(mode);
+            ssi263_bus_write(INFLECT, 0x52);
+            ssi263_bus_write(FILFREQ, 0xE6);
+            ssi263_bus_write(DURPHON, (uint8_t)ph);
+            speech_after(0);
+            float peak;
+            double level = speech_level(706, &peak);        /* 16 ms: the whole phoneme */
+            CHECK(peak <= 1.0f, "phoneme %02X stays within +-1 (peak %f)", ph, (double)peak);
+            if (level > 1e-6) voiced++; else quiet++;
+        }
+        CHECK(voiced >= 60 && quiet >= 1, "mode %d: %d phonemes sound, %d are silent", mode, voiced, quiet);
+    }
+    ssi263_bus_write(CTRLAMP, 0x80);
+    speech_after(0);
+    float peak;
+    speech_level(44100, &peak);                             /* the release dies away ... */
+    ssi263_render_samples(&mb_ssi263, out, 256);
+    int nonzero = 0;
+    for (int i = 0; i < 256; i++) nonzero += out[i] != 0.0f;
+    CHECK(ssi263_is_silent(&mb_ssi263) && nonzero == 0, "powered down: silent (%d samples are not)", nonzero);
+    mb_core_set_time_source(NULL);
+}
+
 int main(void) {
     test_reset_state();
     test_ports_and_ddr();
@@ -662,6 +792,10 @@ int main(void) {
     test_ay_writes_idle_wrap();
     test_ay_writes_timeline_drift();
     test_ay_writes_without_renderer();
+    test_speech_phoneme_and_irq();
+    test_speech_modes_and_power_down();
+    test_speech_queue_and_reset();
+    test_speech_sound();
     printf("mb_core host tests: %d checks, %d failed, %d known difference(s) from the 6522 datasheet\n",
            checks, failures, known);
     return failures ? 1 : 0;

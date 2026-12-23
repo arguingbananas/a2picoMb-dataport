@@ -18,7 +18,8 @@ Timer 1 and Timer 2 cycle by cycle against the datasheet (N ... 0, `$FFFF`, then
 N + 2 cycles; one-shot, free-run, the full `$FFFF` range, a new latch taking effect at the next
 reload, reads and flag clears in the very cycle of a time-out, catching up after Core 1 was busy
 for many periods, the count wrapping at 2^32), and AY latch/write/read/reset with each register's
-bit mask, both chips, and the non-blocking audio queue. Core 0's audio synthesis (`ay_audio.c`) is stubbed out; the
+bit mask, both chips, the SSI-263 speech chip (phoneme timing, its request on CA1, power-down, the write queue,
+and that every phoneme makes bounded sound), and the non-blocking audio queue. Core 0's audio synthesis (`ay_audio.c`) is stubbed out; the
 stand-in in `stubs.c` records the sample each AY write is applied at, for the write-timing tests
 (section 5).
 
@@ -67,6 +68,25 @@ instead of 2, the timeline's slew 1/16 instead of 1/32, the noise period cut to 
 shape `$C` played as `$8`, a rewrite of R13 with the same shape ignored, the AY reset through ORB
 lost, the register latch cut to 3 bits, the volume to its top 3 bits, the tone period to 11 bits): every one
 failed, each in the recordings that use what it breaks.
+
+### Coverage gate: `tests/host/coverage.py`
+
+```
+make -C tests/host coverage                                          # build for gcov, run, check
+python3 tests/host/coverage.py tests/host/build-coverage --missing   # and list the lines no test ran
+```
+
+Builds the host test programs again with GCC's coverage counters, adds up which lines of the
+firmware's sources they ran between them, and fails if any file has more lines left out than
+`coverage-floors.txt` allows or isn't listed there, or if a source file isn't in any test program. So new code in `mb_core` or `dataport` that no
+test runs fails CI, and so does a test that is dropped. The floors count lines left out, not a
+percentage, so a big file gives no room to hide new ones. After adding tests, lower the floors with
+`--update`; raising one needs a reason in the commit.
+
+It says which lines ran, not whether a test would notice them going wrong (the replay's planted
+faults above are for that), and it covers only the files the host tests compile: `board.c`, `infra/`
+and `dp_window.c` need the card. The largest part left out is `ay_audio.c`'s statistics, which only
+diagnostic builds read.
 
 ## 2. Core 1 read latency: `tests/timing/read_latency.py`
 

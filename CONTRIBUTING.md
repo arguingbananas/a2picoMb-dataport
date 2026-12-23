@@ -16,7 +16,8 @@ questions and pull requests are welcome.
 - **Tests come with changes.** New behaviour or a bug fix gets a test in `tests/host` where it can run
   on a computer, and the change is checked on a real Apple II before it is merged (say in the pull
   request what you ran and on which machine). `tests/README.md` describes the tests.
-- **CI must pass:** host tests (also under AddressSanitizer and UndefinedBehaviorSanitizer), the clip
+- **CI must pass:** host tests (also under AddressSanitizer and UndefinedBehaviorSanitizer, and with no
+  source file below its floor in `tests/host/coverage-floors.txt`), the clip
   format tests, the 6502 programs' assembly, all
   firmware variants with no new compiler warnings in this project's code, and actionlint on the
   workflows.

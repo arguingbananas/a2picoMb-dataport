@@ -21,6 +21,7 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
     cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DCMAKE_BUILD_TYPE=Release
     cmake --build build                     # build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
     make -C tests/host                      # smoke + unit tests (mb_core, data port) + replay, seconds
+    make -C tests/host coverage             # the same tests with a coverage gate (gcov)
     make -C tests/clips                     # clip formats, Python and the card's C decoder
     make -C tools                           # 6502 players and upload relay (cc65), SLOT=5
     python3 tests/timing/read_latency.py build/<variant>.elf   # Core 1 read deadline, per build
@@ -28,7 +29,7 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
       && cmake --build build-warn 2>&1 | tee build.log   # a fresh dir: CMake reads CFLAGS only once
     python3 tests/check_warnings.py build.log                    # no new compiler warnings
 
-CI (`.github/workflows/ci.yml`) runs the host tests (also under ASan/UBSan), the clip
+CI (`.github/workflows/ci.yml`) runs the host tests (also under ASan/UBSan, and the coverage gate), the clip
 tests, the 6502 programs' assembly, all three variants
 with the warnings check, read latency, and actionlint. There is no formatter. Python lint:
 `ruff check --select E9,F tests/ tools/ demo/` if ruff is available (not enforced in CI).
