@@ -149,6 +149,23 @@ a latch of a few cycles or a stall of Core 1 can cause, and isn't measured.
 beginning and ending a network upload (`dp_net_req`). This model has no other traffic on the memory
 buses, and that is what matters there: see "Under Wi-Fi traffic" in section 3.
 
+### Core 1's bus loop stays out of flash: `tests/timing/ram_check.py`
+
+```
+python3 tests/timing/ram_check.py build/a2picoMb-USB-DEV_<version>.elf [--list]
+```
+
+What answers the Apple II must be in RAM: a flash cache miss can make a read late, and while Core 0
+saves the Wi-Fi network flash can't be read at all. A `static` function or a `const` table added to the
+loop lands in flash unless it is marked, and works nearly always. This follows every branch, call,
+jump table and table of functions from `board()` in the built ELF, and fails if anything the loop runs,
+or a table or constant it uses, is in flash, or if it meets a jump it can't follow or code it never came
+to. What `board()` does once before its loop may be in flash. It guards against the usual slips and is no
+proof: it doesn't see addresses worked out or stored while running, nor interrupt handlers, and it can
+object to something harmless (the script's first comment has the list). CI runs it on every build, after `test_ram_check.py`, which tries it on
+small programs that each reach flash in a way of their own. The idea is
+from [MegaFlash](https://github.com/ThomasFok/MegaFlash)'s `check_bus_ram.py`; the code is new.
+
 ### The PIO programs and DMA, simulated: `tests/pio/test_pio.py`
 
 ```
