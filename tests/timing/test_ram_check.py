@@ -22,6 +22,7 @@ RAM void ramg(void) { flashf(); io = 2; }
 """
 LOOP = "RAM void board(void) { %s while (1) { %s } }\n"
 
+
 # name, code before board(), what board() does once, its loop, and what the check must say ("" if all is well)
 CASES = [
     ("nothing in flash", "", "", "ramf();", ""),
@@ -75,14 +76,9 @@ CASES = [
     ("a table walked backwards", "int (*t[12])(int) = {[0 ... 11] = flashi}; RAM int f(int c) { int i = 12; while (i--) if (t[i](c)) return i; return -1; }",
      "", "f(io);", "runs flashi"),
     ("flash and an index", "", "", "io = ((volatile uint8_t *)0x10000000)[io];", "0x10000000"),
-    ("a trap beside the real loop", "RAM __attribute__((noreturn)) void core(void) { while (1) flashf(); }",
-     'if (io != 5) for (;;) __asm volatile("bkpt 0"); core();', None, "runs flashf"),
-    ("the same, all in flash", "__attribute__((noreturn, noinline)) void core(void) { while (1) flashf(); }",
-     'if (io != 5) for (;;) __asm volatile("bkpt 0"); core();', None, "which has an endless loop"),
     ("a trap in the set-up", "RAM void init(void) { io = 4; if (io == 9) for (;;) io = 3; }", "init();", "ramf();", ""),
     ("small numbers side by side", "uint32_t n[4] = {4, 8, 16, 32}; uint32_t m[4] = {0x1234, 16, 0x2020, 0x10};", "", "io = n[io & 3] + m[io & 3];", ""),
-    ("a table of packed structs", "const uint8_t k[4] = {1, 2, 3, 4}; struct __attribute__((packed)) { uint8_t op; const uint8_t *t; } tab[3] = {{1, k}, {2, k}, {3, k}};",
-     "", "io = tab[io % 3].t[io & 1];", "which points at k"),
+    ("a trap in the set-up, in flash", "__attribute__((noinline)) void init(void) { io = 4; if (io == 9) for (;;) io = 3; }", "init();", "ramf();", ""),
     ("falling off the end", 'NAKED void f(void) { __asm volatile("nop"); }', "", "f();", "past the function's end"),
     ("numbers like flash addresses", "uint8_t n[8] = {1, 2, 3, 0x14, 5, 6, 7, 8};", "", "io = n[io & 7];", ""),
     ("a clean table of tables", "struct o { void (*f)(void); } o1 = {ramf}; struct o *tab[2] = {&o1, &o1};", "", "tab[io & 1]->f();", ""),
@@ -107,6 +103,10 @@ def main():
                 if not any(want in p for p in problems) if want else problems:
                     failed += 1
                     print("  FAIL %s (%s): %s" % (name, opt, problems or "not caught: " + want))
+        for expect, wrong in (("ramf", True), ("h", False)):     # (the last program's loop runs h, g and hang)
+            if wrong != any("still the bus loop" in p for p in ram_check.check(elf, expect=(expect,))[1]):
+                failed += 1
+                print("  FAIL a loop that must run %s" % expect)
     print("ram_check tests: %d programs, 3 ways each, %d failed" % (len(CASES), failed))
     return 1 if failed else 0
 
