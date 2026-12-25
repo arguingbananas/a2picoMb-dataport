@@ -5,6 +5,9 @@
  */
 
 #include "usb_dev_telemetry.h"
+#if A2PICOMB_CRASH_REPORT
+#include "crash.h"
+#endif
 #include "mb_core.h"
 #include "tusb.h"
 #include "pico/bootrom.h"
@@ -180,6 +183,11 @@ static void usb_dev_emit_telemetry(uint32_t now_ms, bool streaming, uint32_t rin
         (unsigned long)ca1_cnt);
 }
 
+#if A2PICOMB_CRASH_REPORT
+static bool s_crash_due;                    // a computer has opened the port and hasn't had the report
+static uint32_t s_crash_ms;
+#endif
+
 void usb_dev_telemetry_poll(uint32_t now_ms, bool streaming, uint32_t ringbuf_level) {
 #if A2PICOMB_WIFI
     int32_t c;
@@ -193,9 +201,21 @@ void usb_dev_telemetry_poll(uint32_t now_ms, bool streaming, uint32_t ringbuf_le
         (void)tud_cdc_n_write_flush(0);
         wifi_usb_line_sent();
     }
+#elif A2PICOMB_CRASH_TEST
+    if (tud_cdc_n_available(0)) {
+        crash_test(tud_cdc_n_read_char(0));
+    }
 #else
     if (tud_cdc_n_available(0)) {
         tud_cdc_n_read_flush(0);
+    }
+#endif
+#if A2PICOMB_CRASH_REPORT
+    // Not at once: programs that open a serial port throw away what arrives while they do
+    if (s_crash_due && crash_report() && (uint32_t)(now_ms - s_crash_ms) >= 500u &&
+        tud_mounted() && tud_cdc_n_write_available(0) >= strlen(crash_report())) {
+        s_crash_due = false;
+        usb_dev_cdc_logf("%s", crash_report());
     }
 #endif
     usb_dev_emit_telemetry(now_ms, streaming, ringbuf_level);
@@ -217,6 +237,10 @@ void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const *p_line_coding)
 
 void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts) {
     (void)itf;
+#if A2PICOMB_CRASH_REPORT
+    s_crash_due = dtr;
+    s_crash_ms = to_ms_since_boot(get_absolute_time());
+#endif
     if ((dtr || rts) && tud_mounted() && tud_cdc_n_write_available(0) >= 32u) {
 #ifdef USB_DEV_SELFTEST
         usb_dev_cdc_logf("\r\n[USB-DEV] cdc open (SELFTEST)\r\n");

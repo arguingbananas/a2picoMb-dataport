@@ -124,6 +124,10 @@ come out wrong, and please open an issue. Add `-DA2PICOMB_WIFI=ON` for the Wi-Fi
 USB-DEV firmware, or use `-DA2PICOMB_AUDIO_BACKEND=BTSTACK` for the Bluetooth one (without the data
 port). `tests/README.md` describes all the tests.
 
+`-DA2PICOMB_CRASH_REPORT=ON` (USB builds) makes the card restart by itself after a crash or a hang, and say
+where it happened to any program that opens its serial port (`[CRASH] ...`, after half a second). The
+Mockingboard and the clip on the card are reset with it, so what the Apple II was playing stops.
+
 The a2pico library is pinned in `CMakeLists.txt` to a commit with the Lite W warm-restart fix
 ([oliverschmidt/a2pico#4](https://github.com/oliverschmidt/a2pico/pull/4)), so the card keeps
 working after an update in place. The CI workflow pins the Pico SDK by commit.
@@ -195,6 +199,8 @@ The hardware PHI0 cycle counter (a PIO state machine with a DMA mirror) and the 
 machine that hands each read's address to a DMA chain) are ideas from
 [mockingboard-pico](https://github.com/kue-m/mockingboard-pico) by kue-m (MIT); the code here is a new
 implementation for the A2Pico2.
+
+The crash report is an idea from [MegaFlash](https://github.com/ThomasFok/MegaFlash) (MIT); the code is new.
 
 `THIRD_PARTY_NOTICES.md` has the full license texts of everything in the firmware.
 

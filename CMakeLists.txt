@@ -18,6 +18,8 @@ endif ()
 include(pico_sdk_import.cmake)
 
 set(PROJECT_NAME a2picoMb)
+option(A2PICOMB_CRASH_REPORT "Note a crash or hang, restart the card and report it on the USB port (USB_DEVICE)" OFF)
+option(A2PICOMB_CRASH_TEST "With it: crash on command from the USB port, for tests only" OFF)
 project(${PROJECT_NAME} C CXX ASM)
 pico_sdk_init()
 
@@ -92,6 +94,19 @@ function(a2picomb_configure_target tgt backend enable_mock)
     target_link_libraries(${tgt} PRIVATE hardware_pio hardware_dma)
     if (A2PICOMB_PHI0_TESTREGS)
         target_compile_definitions(${tgt} PRIVATE A2PICOMB_PHI0_TESTREGS=1)
+    endif ()
+
+    # Notes where the firmware crashed or hung, restarts the card and reports it on the USB port
+    if (A2PICOMB_CRASH_REPORT AND backend STREQUAL "USB_DEVICE")
+        target_include_directories(${tgt} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/infra/crash)
+        target_sources(${tgt} PRIVATE infra/crash/crash.c)
+        target_link_libraries(${tgt} PRIVATE hardware_watchdog hardware_exception)
+        target_compile_definitions(${tgt} PRIVATE A2PICOMB_CRASH_REPORT=1 PICO_PANIC_FUNCTION=crash_panic
+                A2PICOMB_CRASH_TEST=$<BOOL:${A2PICOMB_CRASH_TEST}>)
+        if (A2PICOMB_WIFI)
+            target_link_options(${tgt} PRIVATE LINKER:--wrap=cyw43_await_background_or_timeout_us
+                                LINKER:--wrap=cyw43_cb_process_ethernet)
+        endif ()
     endif ()
 
     target_compile_definitions(${tgt} PRIVATE
