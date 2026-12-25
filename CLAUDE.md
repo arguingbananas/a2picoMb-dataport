@@ -28,6 +28,7 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
     make -C tests/clips                     # clip formats, Python and the card's C decoder
     make -C tools                           # 6502 players and upload relay (cc65), SLOT=5
     python3 tests/timing/read_latency.py build/<variant>.elf   # Core 1 read deadline, per build
+    python3 tests/timing/ram_check.py build/<variant>.elf      # Core 1 never touches flash, per build
     rm -rf build-warn && CFLAGS="-Wall -Wextra -Wno-unused-parameter" cmake -B build-warn ... \
       && cmake --build build-warn 2>&1 | tee build.log   # a fresh dir: CMake reads CFLAGS only once
     python3 tests/check_warnings.py build.log                    # no new compiler warnings

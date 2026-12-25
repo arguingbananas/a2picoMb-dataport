@@ -1,6 +1,6 @@
 # CI: host unit tests for mb_core and the data port (also under ASan and UBSan, and with a coverage
 # gate), the clip format tests, the 6502 programs, firmware builds for both audio backends and the data port build with no new
-# compiler warnings, the Core 1 read-latency check on each built ELF, and actionlint on the workflows.
+# compiler warnings, the Core 1 read-latency and flash checks on each built ELF, and actionlint on the workflows.
 # See tests/README.md.
 # Actions and the Pico SDK are pinned to commits (a tag can be moved); Dependabot updates the actions.
 name: CI
@@ -102,6 +102,11 @@ jobs:
         run: |
           pip install -r tests/timing/requirements.txt
           for elf in build/*.elf; do python tests/timing/read_latency.py "$elf"; done
+      - name: Core 1's bus loop stays out of flash
+        run: |
+          pip install -r tests/timing/requirements.txt
+          python tests/timing/test_ram_check.py
+          for elf in build/*.elf; do python tests/timing/ram_check.py "$elf"; done
       - name: PIO programs and DMA, simulated
         run: |
           pip install -r tests/timing/requirements.txt
