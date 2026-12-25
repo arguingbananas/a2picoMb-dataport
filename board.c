@@ -22,7 +22,7 @@ volatile bool reset;
 
 #define ADDR_FIFO_EMPTY() (A2_PIO->fstat & (1u << (PIO_FSTAT_RXEMPTY_LSB + SM_ADDR)))
 
-// The Apple II allows ~350 ns (70 cycles at 200 MHz) from the select edge to read data on the
+// The Apple II allows ~350 ns (79 cycles at 225 MHz) from the select edge to read data on the
 // bus. Between bus accesses Core 1 does the work that has fallen due (timer time-outs, the SSI-263
 // strobe, the IRQ line) one small step at a time, and only while no access is waiting, so a read
 // never waits for more than one step. The timers need nothing on the cycles in between: they are

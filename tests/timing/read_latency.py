@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Worst-case Apple II read latency of the built firmware, measured in an emulated Cortex-M33.
 
-The Apple II gives a card about 350 ns (70 cycles at 200 MHz, the budget in AGENTS.md) from the
+The Apple II gives a card about 350 ns (79 cycles at 225 MHz; it was 70 at 200) from the
 select edge to put read data on the bus. On Core 1, board() polls the PIO address FIFO and, while
 it waits, does the work that has fallen due one step at a time: a timer time-out (the timers are
 worked out from the PHI0 cycle count, phi0_mirror, so there is no work on the cycles in between),
@@ -20,16 +20,16 @@ answers no $C800 read and measures the window row at $CC00, which Core 1 still s
 Cycles are estimated from the instructions executed, with a simple Cortex-M33 model (see COST):
 the same model for every build, so builds compare fairly; absolute numbers are estimates.
 
-  python3 tests/timing/read_latency.py build/a2picoMb-USB-DEV_x.elf [--limit 96] [--budget 70] [--trace]
+  python3 tests/timing/read_latency.py build/a2picoMb-USB-DEV_x.elf [--limit 96] [--budget 79] [--trace]
 
 Pass/fail: every read's worst case, with or without timer events, must be within --limit cycles
 (default 96: the slowest read of release 2026-12-11-dp2 by this same model, its IFR read, which
-runs fine on the Apple II; that release ticked the timers on every cycle). Comparing with a
+runs fine on the Apple II, at 200 MHz; that release ticked the timers on every cycle). Comparing with a
 release measured by the same model holds whatever the model's absolute calibration. Each read
 must also stay within --slack cycles (default 4) of its BASELINE entry below, so a regression
 fails even while it is under --limit. What a timer
 event adds over no timer due is reported, and how each data port read compares with the slowest
-Mockingboard read. The absolute --budget (AGENTS.md: 70 cycles at 200 MHz) is reported against the
+Mockingboard read. The absolute --budget (79 cycles at 225 MHz) is reported against the
 estimate; add --strict to fail on it too. Exit status 1 on failure. Needs: unicorn, capstone, pyelftools (and a host C
 compiler, to read the VIA struct offsets from mb_core/include).
 
@@ -353,7 +353,7 @@ TIMER_READS = [
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("elf")
-    ap.add_argument("--budget", type=int, default=70, help="cycles allowed (AGENTS.md: 70 at 200 MHz); reported, fails only with --strict")
+    ap.add_argument("--budget", type=int, default=79, help="cycles allowed (79 at 225 MHz); reported, fails only with --strict")
     ap.add_argument("--limit", type=int, help="slowest read allowed (default 96: release 2026-12-11-dp2's slowest, by this model; %d for a Wi-Fi build)" % WIFI_LIMIT)
     ap.add_argument("--slack", type=int, default=4, help="cycles a read may be slower than its BASELINE entry (default 4)")
     ap.add_argument("--strict", action="store_true", help="also fail when an estimate is over --budget")

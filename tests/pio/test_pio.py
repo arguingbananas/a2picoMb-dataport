@@ -30,7 +30,7 @@ STOP_PC = 0x200FF000                     # a 'b .' that called functions return 
 SM_ADDR, SM_READ, SM_WRITE = 0, 1, 2     # the a2pico library's state machines on pio0
 RW_BIT = 0x100000                        # its address word: a read
 PHI0, A0, RW, ENBL = 1, 2, 22, 26        # GPIOs (a2pico2.pio)
-CYCLE, HIGH = 196, 98                    # system clocks in a PHI0 cycle at 200 MHz, and its high half
+CYCLE, HIGH = 220, 110                   # system clocks in a PHI0 cycle at 225 MHz, and its high half
 
 
 class Firmware:

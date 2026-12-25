@@ -21,7 +21,7 @@ volatile uint32_t MB_BUS_DATA phi0_mirror;
 //         wait 0 gpio PHI0
 //         in y, 32 [31]   ; autopush: the count goes to the RX FIFO at once, then the delay
 //         jmp y-- loop    ; y counts down from 0, so the mirror holds minus the cycles
-// The [31] delays ignore PHI0 for 32 clocks (~210 ns at 150 MHz) after each edge, so ringing can't
+// The [31] delays ignore PHI0 for 32 clocks (~140 ns at 225 MHz) after each edge, so ringing can't
 // count as an extra cycle (the a2pico library's "sync" program does the same); a PIO delay comes
 // after its instruction, so the count is still pushed straight after the falling edge.
 // Both branches of "jmp y--" lead to the first instruction, so it is a plain counter.
