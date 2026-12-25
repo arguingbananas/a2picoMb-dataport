@@ -377,12 +377,17 @@ def check(path, start="board"):
         return {}, ["%s() has no loop: nothing to check" % start]
     if not board.endless(loop):
         return {}, ["%s() has no endless loop: the bus loop must be in it, not in a function it calls" % start]
+    todo = [(board, sorted(loop))]
     for a, targets in board.calls.items():
         for t in targets if a not in loop else []:
             f = Function(fw, t) if fw.read(t, 2) else None
-            if f and f.endless(f.repeated()):
+            if f and len(f.next) <= 3 and len(f.calls) == 1 and not f.repeated():        # the linker's jump to a far function
+                t = min(min(f.calls.values()))
+                f = Function(fw, t) if fw.read(t, 2) else None
+            if f and f.endless(f.repeated()) and t in RAM:  # an error trap, or the real bus loop: check it
+                todo.append((f, sorted(f.repeated())))
+            elif f and f.endless(f.repeated()):
                 problems.append("%s calls %s, which has an endless loop: the bus loop must be in %s() itself" % (fw.name(a), fw.name(t), start))
-    todo = [(board, sorted(loop))]
     seen[entry] = "%s (its loop)" % start
 
     def use(target, by):
@@ -420,9 +425,14 @@ def check(path, start="board"):
             size = min([a for a in fw.starts[i:i + 1]] + [o[0] for o in fw.objects[j:j + 1]] + [addr + 4096]) - addr
         for at in range(start, start + size - 3):       # at every byte: a struct may be packed
             w = fw.word(at)
-            if at % 4 and not (w and (fw.in_image(w) or w & 1 and (w & ~1) in fw.funcs)):
-                continue
+            if at % 4 and not (w and starts(w)):        # (but two small numbers side by side look like
+                continue                                # flash's first address, or one near it)
             word(at, by, name)
+
+    def starts(w):
+        """Is this where a function or an object begins? The image's first bytes don't count."""
+        o = fw.object(w)
+        return w & 1 and (w & ~1) in fw.funcs or fw.in_image(w) and fw.in_image(w - 1) and o is not None and o[0] == w
 
     def funcs_at(addr):
         i = bisect.bisect_right(fw.starts, addr) - 1
