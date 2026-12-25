@@ -17,6 +17,8 @@ A jump or call it can't follow, or code in a loop function it never came to, is 
 It is a guard against the usual slips, not a proof. It doesn't see:
 - an address the firmware works out, or stores in RAM, while it runs;
 - interrupt handlers (a2pico's /RESET handler runs on Core 1 from flash; nothing reads the card then);
+- a pointer in RAM to flash outside the firmware's own part of it (the saved Wi-Fi network) or to one
+  of flash's other addresses: such words are taken for numbers;
 - tricks in assembler: a return to an address that isn't the caller's, code without a .type mark.
 It can also object to something harmless: a number that looks like a flash address (1 << 28), or an
 address that only the set-up before the loop uses. Better that than the other way round.
@@ -112,7 +114,7 @@ class Function:
                     continue
                 regs = both
             state[addr] = dict(regs)
-            for notes in (self.next, self.calls, self.refs, self.reads, self.unknown):
+            for notes in (self.next, self.calls, self.refs, self.unknown):   # (reads: the first is the one that counts)
                 notes.pop(addr, None)
             after = self.step(addr, regs, todo)
             if after is not None:
@@ -257,6 +259,9 @@ class Function:
             value = ops[1].imm & 0xFFFFFFFF
             if self.fw.in_flash(value):
                 self.refs.setdefault(addr, []).append(value)
+        elif ins.id in (arm.ARM_INS_ADD, arm.ARM_INS_ADDW, arm.ARM_INS_ORR) and ops[-1].type == arm.ARM_OP_IMM and \
+                self.fw.in_flash(ops[-1].imm & 0xFFFFFFFF):
+            self.refs.setdefault(addr, []).append(ops[-1].imm & 0xFFFFFFFF)     # flash + an index
         elif ins.id == arm.ARM_INS_MOVT:
             if isinstance(regs.get(reg), int):
                 value = (regs[reg] & 0xFFFF) | ops[1].imm << 16
@@ -268,7 +273,7 @@ class Function:
         load = ins.id in (arm.ARM_INS_LDR, arm.ARM_INS_LDRD, arm.ARM_INS_VLDR)
         if load and isinstance(start, int) and not mem.index:   # the very words: the constant may be a neighbour's
             for n in range(self.words(ins)):                    # address, and a packed field lies anywhere
-                self.reads.setdefault(addr, []).append(start + mem.disp + 4 * n)
+                self.reads.setdefault(addr, set()).add(start + mem.disp + 4 * n)
                 if self.lo <= start + mem.disp < self.hi:
                     self.data[start + mem.disp + 4 * n] = 4
         if ins.id == arm.ARM_INS_LDR and (start == "from a table" or isinstance(start, int) and self.fw.initialised(start)):
@@ -372,6 +377,11 @@ def check(path, start="board"):
         return {}, ["%s() has no loop: nothing to check" % start]
     if not board.endless(loop):
         return {}, ["%s() has no endless loop: the bus loop must be in it, not in a function it calls" % start]
+    for a, targets in board.calls.items():
+        for t in targets if a not in loop else []:
+            f = Function(fw, t) if fw.read(t, 2) else None
+            if f and f.endless(f.repeated()):
+                problems.append("%s calls %s, which has an endless loop: the bus loop must be in %s() itself" % (fw.name(a), fw.name(t), start))
     todo = [(board, sorted(loop))]
     seen[entry] = "%s (its loop)" % start
 
@@ -408,7 +418,10 @@ def check(path, start="board"):
         if size is None:                        # made in assembler: as far as the next thing with a name
             i, j = bisect.bisect_right(fw.starts, addr), bisect.bisect_right(fw.objects, (addr, 1 << 32, ""))
             size = min([a for a in fw.starts[i:i + 1]] + [o[0] for o in fw.objects[j:j + 1]] + [addr + 4096]) - addr
-        for at in range((start + 3) & ~3, start + size - 3, 4):
+        for at in range(start, start + size - 3):       # at every byte: a struct may be packed
+            w = fw.word(at)
+            if at % 4 and not (w and (fw.in_image(w) or w & 1 and (w & ~1) in fw.funcs)):
+                continue
             word(at, by, name)
 
     def funcs_at(addr):
@@ -439,6 +452,7 @@ def check(path, start="board"):
             for r in f.reads.get(a, []):
                 if fw.initialised(r):
                     word(r, by, fw.name(r))
+                    table(r, by)
             for r in f.refs.get(a, []):
                 if fw.in_flash(r):
                     problems.append("%s uses %s at 0x%08x, in flash" % (by, fw.name(r & ~1), r))
