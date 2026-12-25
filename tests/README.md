@@ -95,8 +95,8 @@ pip install -r tests/timing/requirements.txt
 python3 tests/timing/read_latency.py build/a2picoMb-USB-DEV_<version>.elf
 ```
 
-The Apple II gives a card about 350 ns from the select edge to drive read data (AGENTS.md: 70
-cycles at 200 MHz). On Core 1, `board()` polls the PIO address FIFO and, while it waits, does the
+The Apple II gives a card about 350 ns from the select edge to drive read data (79 cycles
+at 225 MHz). On Core 1, `board()` polls the PIO address FIFO and, while it waits, does the
 work that has fallen due (a timer time-out, the IRQ line, the SSI-263 strobe) in small pieces,
 looking at the FIFO between each, so a read that arrives just after a piece has started waits for
 that piece. The timers need nothing on the cycles in between: they are worked out from the PHI0
@@ -118,7 +118,7 @@ the script's `BASELINE` table (the worst cases below), so a change that makes a 
 even while it is under the limit; a change meant to cost cycles updates the table and says why.
 Cycle counts come from a simple Cortex-M33 model (loads 2, stores 1, taken
 branches +1, push/pop 1 + registers, peripheral reads as loads); they compare builds fairly but are
-estimates, so the absolute 70-cycle budget is reported and only fails with `--strict`. `--trace`
+estimates, so the absolute 79-cycle budget is reported and only fails with `--strict`. `--trace`
 prints the worst cases instruction by instruction.
 
 In a data port build it also measures the data port's reads (the `$C0nE` stream, the `$C800`

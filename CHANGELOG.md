@@ -14,6 +14,9 @@ data port revision. a2picoMb's own changes are in its
 - New: **crash report** (build option `A2PICOMB_CRASH_REPORT`, off by default; USB builds). If the firmware
   crashes or Core 0 hangs, the card restarts by itself and says where it happened on its USB serial port.
   Without it, the sound and USB just stop until the power is switched off.
+- The chip runs at 225 MHz instead of 200, at 1.15 V. With Wi-Fi busy, 17 of 792 timer test runs had a
+  read answered too late at 200 MHz, none of 792 at 225.
+- The card recognises its radio also when the firmware starts later than usual after power-on.
 - The data port's tools, 6502 players, demo maker and clip tests are now in this repository
   (`tools/`, `demo/`, `tests/clips`), moved from a2pico-dataport with their history; see
   `tools/README.md`. CI runs the clip tests and assembles the 6502 programs. The firmware is unchanged.

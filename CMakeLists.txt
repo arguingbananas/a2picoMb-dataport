@@ -2,12 +2,12 @@ cmake_minimum_required(VERSION 3.13...3.27)
 
 # Fetch the a2pico library, pinned to a commit (a branch can move under a build).
 # The commit is upstream a2pico (oliverschmidt/a2pico 6cf1f40) plus the Lite W warm-restart fix
-# (oliverschmidt/a2pico#4, not merged yet), which keeps the card working after an update in place.
-# Once #4 is merged, pin the upstream commit that contains it instead.
+# (oliverschmidt/a2pico#4, not merged yet), which keeps the card working after an update in place,
+# a radio check that also works when the firmware starts late, and 225 MHz instead of 200.
 include(FetchContent)
 FetchContent_Declare(a2pico
         GIT_REPOSITORY https://github.com/arguingbananas/a2pico.git
-        GIT_TAG 23912576b159f6aef5b267f5171e439743d009e9   # fix/lite-w-warm-detect
+        GIT_TAG 6e566014ef60ea8e0d3d40c61827661ddd4686ff   # clock-225
         )
 FetchContent_MakeAvailable(a2pico)
 
@@ -175,7 +175,7 @@ function(a2picomb_configure_target tgt backend enable_mock)
                         pico_lwip_mdns
                         hardware_flash
                         )
-                # The radio's SPI at 200 / 3 MHz / 2 as in the Bluetooth build; a 4 KB stack for lwIP
+                # The radio's SPI at 225 / 3 MHz / 2 as in the Bluetooth build; a 4 KB stack for lwIP
                 target_compile_definitions(${tgt} PRIVATE
                         A2PICOMB_WIFI=1
                         CYW43_PIO_CLOCK_DIV=3
