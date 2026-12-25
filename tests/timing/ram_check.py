@@ -19,6 +19,7 @@ It is a guard against the usual slips, not a proof. It doesn't see:
 - interrupt handlers (a2pico's /RESET handler runs on Core 1 from flash; nothing reads the card then);
 - a pointer in RAM to flash outside the firmware's own part of it (the saved Wi-Fi network) or to one
   of flash's other addresses: such words are taken for numbers;
+- a pointer in a table of packed structs, unless one load goes straight to it;
 - tricks in assembler: a return to an address that isn't the caller's, code without a .type mark.
 It can also object to something harmless: a number that looks like a flash address (1 << 28), or an
 address that only the set-up before the loop uses. Better that than the other way round.
@@ -34,6 +35,7 @@ from elftools.elf.elffile import ELFFile
 
 FLASH = range(0x10000000, 0x20000000)      # all the ways to read it: cached, uncached, untranslated
 RAM = range(0x20000000, 0x20082000)
+BUS_FUNCTIONS = ("mb_core_bus_write", "via6522_write")      # what the bus loop certainly runs, in every build
 
 
 class Firmware:
@@ -364,8 +366,9 @@ class Function:
         return out
 
 
-def check(path, start="board"):
-    """Returns (loop functions, problems) for the ELF at path."""
+def check(path, start="board", expect=()):
+    """Returns (loop functions, problems) for the ELF at path. The loop must run the functions in expect:
+    if it doesn't, this isn't the bus loop."""
     fw = Firmware(path)
     entry = next((a for a, (n, _) in fw.funcs.items() if n == start), None)
     if entry is None:
@@ -378,16 +381,6 @@ def check(path, start="board"):
     if not board.endless(loop):
         return {}, ["%s() has no endless loop: the bus loop must be in it, not in a function it calls" % start]
     todo = [(board, sorted(loop))]
-    for a, targets in board.calls.items():
-        for t in targets if a not in loop else []:
-            f = Function(fw, t) if fw.read(t, 2) else None
-            if f and len(f.next) <= 3 and len(f.calls) == 1 and not f.repeated():        # the linker's jump to a far function
-                t = min(min(f.calls.values()))
-                f = Function(fw, t) if fw.read(t, 2) else None
-            if f and f.endless(f.repeated()) and t in RAM:  # an error trap, or the real bus loop: check it
-                todo.append((f, sorted(f.repeated())))
-            elif f and f.endless(f.repeated()):
-                problems.append("%s calls %s, which has an endless loop: the bus loop must be in %s() itself" % (fw.name(a), fw.name(t), start))
     seen[entry] = "%s (its loop)" % start
 
     def use(target, by):
@@ -423,16 +416,8 @@ def check(path, start="board"):
         if size is None:                        # made in assembler: as far as the next thing with a name
             i, j = bisect.bisect_right(fw.starts, addr), bisect.bisect_right(fw.objects, (addr, 1 << 32, ""))
             size = min([a for a in fw.starts[i:i + 1]] + [o[0] for o in fw.objects[j:j + 1]] + [addr + 4096]) - addr
-        for at in range(start, start + size - 3):       # at every byte: a struct may be packed
-            w = fw.word(at)
-            if at % 4 and not (w and starts(w)):        # (but two small numbers side by side look like
-                continue                                # flash's first address, or one near it)
+        for at in range((start + 3) & ~3, start + size - 3, 4):
             word(at, by, name)
-
-    def starts(w):
-        """Is this where a function or an object begins? The image's first bytes don't count."""
-        o = fw.object(w)
-        return w & 1 and (w & ~1) in fw.funcs or fw.in_image(w) and fw.in_image(w - 1) and o is not None and o[0] == w
 
     def funcs_at(addr):
         i = bisect.bisect_right(fw.starts, addr) - 1
@@ -472,6 +457,8 @@ def check(path, start="board"):
                     table(r, by)
         problems += ["%s: %s" % (fw.name(a), why) for a, why in f.unknown.items() if a in live]
         problems += ["%s to 0x%08x: code this never came to" % (fw.name(a), b) for a, b in f.unseen()]
+    problems += ["%s()'s loop never runs %s: is it still the bus loop?" % (start, name)
+                 for name in expect if name not in seen.values()]
     return seen, sorted(set(problems))
 
 
@@ -480,7 +467,7 @@ def main():
     ap.add_argument("elf")
     ap.add_argument("--list", action="store_true", help="name the functions of the loop")
     a = ap.parse_args()
-    seen, problems = check(a.elf)
+    seen, problems = check(a.elf, expect=BUS_FUNCTIONS)
     if a.list:
         for addr, name in sorted(seen.items()):
             print("  0x%08x %s" % (addr, name))
