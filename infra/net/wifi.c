@@ -6,6 +6,9 @@
  * they can do: the commands that change the network come over USB only.
  * SPDX-License-Identifier: MIT
  */
+#if A2PICOMB_CRASH_REPORT
+#include "crash.h"
+#endif
 #include "wifi.h"
 
 #include <stdio.h>
@@ -312,6 +315,24 @@ static err_t packet_then_sound(struct pbuf *p, struct netif *n) {
     usb_audio_top_up();
     return err;
 }
+
+#if A2PICOMB_CRASH_REPORT
+// The radio's driver waits here, a millisecond at a time and up to a second for each command, when the
+// radio doesn't answer (the linker puts this in its place: --wrap in CMakeLists.txt)
+void __real_cyw43_await_background_or_timeout_us(uint32_t us);
+void __wrap_cyw43_await_background_or_timeout_us(uint32_t us) {
+    crash_alive();
+    __real_cyw43_await_background_or_timeout_us(us);
+}
+
+// Every packet comes through here, also one the driver then drops for want of memory; and packets can
+// keep the main loop in the driver for as long as they come.
+void __real_cyw43_cb_process_ethernet(void *data, int itf, size_t len, const uint8_t *buf);
+void __wrap_cyw43_cb_process_ethernet(void *data, int itf, size_t len, const uint8_t *buf) {
+    crash_alive();
+    __real_cyw43_cb_process_ethernet(data, itf, len, buf);
+}
+#endif
 
 static bool radio_start(void) {             // loads the radio's firmware: some 100 ms, once
     if (radio_on) {

@@ -12,6 +12,9 @@
 #if A2PICOMB_WIFI
 #include "wifi.h"
 #endif
+#if A2PICOMB_CRASH_REPORT
+#include "crash.h"
+#endif
 #ifdef USB_DEV_SELFTEST
 #include "usb_dev_selftest.h"
 #endif
@@ -150,6 +153,9 @@ static void prefill_ringbuf_to_target(void) {
         /* Keep draining SSI-263A/AY queues and advancing CA1 timers between chunks */
         mb_core_task();
         produce_and_push_48k_chunk();
+#if A2PICOMB_CRASH_REPORT
+        crash_alive();                      /* overloaded, this may not end: that is not a hang */
+#endif
     }
 }
 

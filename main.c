@@ -24,9 +24,18 @@
 #include "ssi263_mock.h"
 #endif
 #include "phi0_counter.h"
+#if A2PICOMB_CRASH_REPORT
+#include "crash.h"
+#endif
 
 static void main_loop(void) {
+#if A2PICOMB_CRASH_REPORT
+    crash_watch();
+#endif
     while (true) {
+#if A2PICOMB_CRASH_REPORT
+        crash_task();
+#endif
         audio_sink_task();
 
 #if SSI263_ENABLE_MOCK
@@ -56,6 +65,9 @@ static void main_loop(void) {
 }
 
 int main(void) {
+#if A2PICOMB_CRASH_REPORT
+    crash_init();
+#endif
     stdio_init_all();
 
     phi0_counter_init();          // before a2pico_init(): board() starts the VIA timers from it

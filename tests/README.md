@@ -239,6 +239,11 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
   `--break-at` cuts the connection. `viatimer_check.py --irq` enables the timers' interrupts on the
   VIA, the case in which the card has most to do in the cycle of a time-out.
 
+- **`crash_check.py`**: does the card report its crashes (build options `A2PICOMB_CRASH_REPORT` and
+  `A2PICOMB_CRASH_TEST`)? Crashes the firmware in five ways by a letter on the USB port; each must bring the
+  card back with a report that names the right function. 24 Dec 2026, II+: all five; back in 0.4 s after a
+  crash, 5.5-8.5 s after a hang, and the Apple II carried on.
+
 ### Under Wi-Fi traffic
 
 On a II+ with an A2Pico2 Lite W, 22-23 Dec 2026. *Heavy*: 1,400-byte pings every 2 ms (700 KB/s each way) and
