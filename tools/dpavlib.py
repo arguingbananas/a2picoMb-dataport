@@ -33,20 +33,20 @@ def lay_out(page, sound, number):
     return bytes(out)
 
 
-def two_levels(want, table):
+def two_levels(want, table, gap=GAP):
     """Sound (0 to 1) as pairs of volume settings, the first and the second of each sample in turn, on two
     channels that take turns to be first; the average of the two channels is the output. The second one
-    changes GAP of a sample later, and until then still puts out the first level of the sample before. The
+    changes gap of a sample later, and until then still puts out the first level of the sample before. The
     rest of each error goes into the next sample. table: what each setting puts out."""
     import numpy as np
     table = np.asarray(table, float)
     a, b = (x.ravel() for x in np.meshgrid(np.arange(16), np.arange(16), indexing="ij"))
     now, later = table[a], table[b]
-    fixed = (now + (1 - GAP) * later) / 2
+    fixed = (now + (1 - gap) * later) / 2
     out, err, before = np.empty(2 * len(want), np.uint8), 0.0, 0.0
     for i, w in enumerate(want):
         w += err
-        total = fixed + GAP / 2 * before
+        total = fixed + gap / 2 * before
         k = int((np.abs(total - w) + SMOOTH * np.abs(later - before)).argmin())    # a small step does less harm
         out[2 * i], out[2 * i + 1] = a[k], b[k]
         err = w - total[k]
