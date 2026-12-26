@@ -85,6 +85,7 @@ that. Use the name or the address it printed:
 ```bash
 python3 PATH/tools/dpwifi.py send --host a2pico-1234.local clip.a2pc   # then play it as above
 python3 PATH/tools/dplive_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.bin [more.bin ...]
+python3 PATH/tools/dpav_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.mp4      # with sound
 python3 PATH/tools/dpwifi.py status --host a2pico-1234.local           # or --usb /dev/ttyACM0
 python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase the network
 ```
@@ -95,6 +96,11 @@ python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase t
 - **`dplive.s`** shows raw hi-res pictures (`a2pc.py --raw`, `gif2clip.py --raw`) as they come in, 11.7 a
   second, for as long as the computer sends them (`--loop 0`: until you stop it). It flips without waiting for the vertical blank, so
   a moving edge can tear for one field.
+- **`dpav.s`** plays pictures with sound: `dpav_run.py` turns a video (and its sound, or a `--wav`) into one
+  stream of 7.49 whole hi-res pictures and 6,239 samples a second. The 6502 copies the pictures and writes
+  the samples to the Mockingboard's volume registers, each step timed to the cycle: a picture lasts
+  exactly 8 screen fields, so none tears (on a 60 Hz machine). A sample is the sum
+  of two levels, on two channels of the first sound chip: in stereo it comes from the left.
 - **`stream`** feeds any file to `$C0nE` for a player of your own; with `-` it passes on what another program
   writes, as it comes, until that program ends (`camera-program | dpwifi.py stream --host NAME -`). The card keeps up to 316 KB ahead and
   makes the computer wait when that is full. Read `$C0n7`, then up to that many 256-byte pages from
@@ -131,7 +137,8 @@ Both have the same header with a CRC-32; each script's opening comment has the d
   (the players; for the last two also the AY state after every frame. `CORRUPT=N` or `CORRUPT=+N` drops
   or doubles a stream byte to exercise `dpplayd`'s guard; `NOCLIP=1` gives the other two players a card
   with nothing to show, which they must give up on).
-- `sim_dplive.py` (no arguments): `dplive` with fast, slow, late, short and broken streams.
+- `sim_dplive.py` and `sim_dpav.py` (no arguments): `dplive` and `dpav` with fast, slow, late, short and broken
+  streams; for `dpav` also every sample and the cycle it comes at.
 - On the Apple II: `dpplay2_run.py` checks underruns, vertical-blank give-ups and the last frame; with
   `--record` and `score_recording.py`, a USB video grabber scores every capture. `stream_probe.py
   CLIP.a2pd` reads the card's byte stream from the 6502 and compares it (slot 5 only).
@@ -143,7 +150,7 @@ Not planned work. The figures are estimates unless they say measured.
 - Keeping clips in the card's flash so they survive power-off, faster uploads, and a2kit commands for
   the data port.
 - **More over Wi-Fi.** The link is there (above); what could use it: compressed live pictures (`dplive`
-  sends whole screens, and the 6502's copying is the limit), live pictures with music or speech, and
+  sends whole screens, and the 6502's copying is the limit), and
   a2kit's `narrate` with the picture or the speech from the card. Measured (19 December 2026, II+): the
   6502 read 40 KB/s from the stream while playing 6,378 speech samples a second, 0.2% of them late; with
   the speech on the serial line instead, 12.5 KB/s with 4% late. That was raw copying, without decoding
