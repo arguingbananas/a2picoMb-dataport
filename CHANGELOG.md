@@ -11,6 +11,8 @@ data port revision. a2picoMb's own changes are in its
   the card in a fraction of a second instead of about a minute, and stream live data to the Apple II, of any
   length or without an end (from a camera, say). New tools `dpwifi.py` and `dplive`. The other builds are unchanged. See the README for its
   security: port 6502 has no password, and the Wi-Fi password is stored unencrypted.
+- New: **live video with sound** over Wi-Fi (`dpav`, `dpav_run.py`): 7.49 hi-res pictures and 6,239 sound samples
+  a second, without tearing, both by the 6502, the sound on the Mockingboard.
 - New: **crash report** (build option `A2PICOMB_CRASH_REPORT`, off by default; USB builds). If the firmware
   crashes or Core 0 hangs, the card restarts by itself and says where it happened on its USB serial port.
   Without it, the sound and USB just stop until the power is switched off.
