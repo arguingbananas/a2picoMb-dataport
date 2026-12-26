@@ -86,6 +86,7 @@ that. Use the name or the address it printed:
 python3 PATH/tools/dpwifi.py send --host a2pico-1234.local clip.a2pc   # then play it as above
 python3 PATH/tools/dplive_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.bin [more.bin ...]
 python3 PATH/tools/dpav_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.mp4      # with sound
+python3 PATH/tools/dpmotion_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.mp4  # fast motion, with sound
 python3 PATH/tools/dpwifi.py status --host a2pico-1234.local           # or --usb /dev/ttyACM0
 python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase the network
 ```
@@ -101,6 +102,12 @@ python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase t
   the samples to the Mockingboard's volume registers, each step timed to the cycle: a picture lasts
   exactly 8 screen fields, so none tears (on a 60 Hz machine). A sample is the sum
   of two levels, on two channels of the first sound chip: in stereo it comes from the left.
+- **`dpmotion.s`** plays fast motion with sound: `dpmotion_run.py` sends only the bytes that changed, so a
+  picture takes as long as its changes do: 58 a second for simple animation, 23 for a zoom of the whole
+  screen (60 and 41 with `--silent`), with 4,906 samples a second as in `dpav`. The computer lays out every
+  operation of the 6502 in time (`dpmotionlib.py`), so samples come evenly and nothing tears (on a 60 Hz
+  machine). `--period 164` gives clearer sound and slower motion. Every operation in the stream is
+  checked before it is used, so a bad stream can stop the player but not write anywhere else.
 - **`stream`** feeds any file to `$C0nE` for a player of your own; with `-` it passes on what another program
   writes, as it comes, until that program ends (`camera-program | dpwifi.py stream --host NAME -`). The card keeps up to 316 KB ahead and
   makes the computer wait when that is full. Read `$C0n7`, then up to that many 256-byte pages from
@@ -137,8 +144,8 @@ Both have the same header with a CRC-32; each script's opening comment has the d
   (the players; for the last two also the AY state after every frame. `CORRUPT=N` or `CORRUPT=+N` drops
   or doubles a stream byte to exercise `dpplayd`'s guard; `NOCLIP=1` gives the other two players a card
   with nothing to show, which they must give up on).
-- `sim_dplive.py` and `sim_dpav.py` (no arguments): `dplive` and `dpav` with fast, slow, late, short and broken
-  streams; for `dpav` also every sample and the cycle it comes at.
+- `sim_dplive.py`, `sim_dpav.py` and `sim_dpmotion.py` (no arguments): `dplive`, `dpav` and `dpmotion` with fast, slow, late, short and broken
+  streams; for the last two also every sample and the cycle it comes at.
 - On the Apple II: `dpplay2_run.py` checks underruns, vertical-blank give-ups and the last frame; with
   `--record` and `score_recording.py`, a USB video grabber scores every capture. `stream_probe.py
   CLIP.a2pd` reads the card's byte stream from the 6502 and compares it (slot 5 only).
