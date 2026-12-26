@@ -253,7 +253,7 @@ Super Serial Card. `make -C tests/hardware SLOT=n` assembles them (cc65).
 - **`livestream.s` + `livestream_check.py`** (Wi-Fi builds): does every byte of a live stream reach the
   6502, once and in order? Streams random bytes, up to 2 MB, and compares two check bytes the 6502 makes
   for each 256-byte page; `--pause` makes the 6502 slow, so the card has to hold the computer back, and
-  `--break-at` cuts the connection. `viatimer_check.py --irq` enables the timers' interrupts on the
+  `--break-at` cuts the connection; `--endless` streams without telling the length first. `viatimer_check.py --irq` enables the timers' interrupts on the
   VIA, the case in which the card has most to do in the cycle of a time-out.
 
 - **`crash_check.py`**: does the card report its crashes (build options `A2PICOMB_CRASH_REPORT` and
