@@ -26,6 +26,8 @@ data port revision. a2picoMb's own changes are in its
   recorders running when a run fails.
 - `dpplaymv_run.py --alsa DEVICE` records the sound straight from the card instead of through PipeWire,
   which can drop bits of it.
+- Bluetooth: a packet never holds more than 15 SBC frames, the most its header can count. A speaker that
+  asks for very small frames would have lost most of the sound.
 
 ## 2026-12-11-dp3
 
