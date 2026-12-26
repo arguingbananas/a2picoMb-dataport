@@ -7,9 +7,11 @@
  *   "A2DN", version (1), command, 2 zero bytes, length (u32, little-endian), 4 zero bytes
  *   command 'U': a clip (a2pc.py or a2pd.py), checked by the card as one uploaded by the 6502 is
  *           'L': live data for $C0nE, of any length; the card takes it as fast as the 6502 reads it.
- *                A last page that isn't full is filled up with zeros
+ *                A last page that isn't full is filled up with zeros. Length 0: endless, or not known
+ *                yet; the data ends when the computer closes its sending side (shutdown(SHUT_WR))
  *           'S': status only (length 0)
- * and the card answers once, with 16 bytes, when the clip is checked or the live data all taken:
+ * and the card answers once, with 16 bytes, when the clip is checked or the live data all taken
+ * (bytes received: of an endless stream, modulo 2^32):
  *   "A2DN", version (1), result (DPN_*), $C0nA's state, 0, bytes received (u32), frames (u32)
  * The computer then closes the connection.
  * SPDX-License-Identifier: MIT
@@ -28,5 +30,8 @@ void dpn_close(void);                       // it has gone; an unfinished upload
 uint32_t dpn_data(const uint8_t *data, uint32_t len);   // bytes from it; returns how many were taken
 bool dpn_reply(uint8_t reply[DPN_HEADER]);  // call often: true once, when there is an answer to send
 bool dpn_wants_data(void);                  // it is the computer's turn (for a time-out)
+// The computer has closed its sending side. Call often from then on, with 'all' once dpn_data() has taken
+// everything that came before that. False: close the connection; true: an endless stream's end, answer to come.
+bool dpn_end(bool all);
 
 #endif

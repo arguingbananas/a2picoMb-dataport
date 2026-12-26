@@ -8,8 +8,8 @@ data port revision. a2picoMb's own changes are in its
 
 - New, experimental: **the data port over Wi-Fi**, for cards with the radio (build option `A2PICOMB_WIFI`,
   off by default; `a2picoMb-USB-DEV-DP-WIFI_<VERSION>.uf2`). A computer on the network can put a clip on
-  the card in a fraction of a second instead of about a minute, and stream live data of any length to the
-  Apple II. New tools `dpwifi.py` and `dplive`. The other builds are unchanged. See the README for its
+  the card in a fraction of a second instead of about a minute, and stream live data to the Apple II, of any
+  length or without an end (from a camera, say). New tools `dpwifi.py` and `dplive`. The other builds are unchanged. See the README for its
   security: port 6502 has no password, and the Wi-Fi password is stored unencrypted.
 - New: **crash report** (build option `A2PICOMB_CRASH_REPORT`, off by default; USB builds). If the firmware
   crashes or Core 0 hangs, the card restarts by itself and says where it happened on its USB serial port.

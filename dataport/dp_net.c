@@ -14,6 +14,7 @@ static enum { S_IDLE, S_HEADER, S_BEGIN, S_DATA, S_PAD, S_COMMIT, S_CHECK, S_REP
 static uint8_t head[DPN_HEADER];
 static uint32_t got, length, result;        // bytes of the header or the data so far
 static bool live, abort_due;
+static bool endless;                        // live, until the computer says it was all
 static bool asked;                          // the request this step makes is with Core 1
 
 static uint32_t le32(const uint8_t *p) {
@@ -40,6 +41,7 @@ void dpn_open(void) {
     step = S_HEADER;
     got = 0;
     live = false;
+    endless = false;
     asked = false;
 }
 
@@ -56,6 +58,16 @@ bool dpn_wants_data(void) {
     return step == S_HEADER || (step == S_DATA && !live);
 }
 
+bool dpn_end(bool all) {
+    if (!endless || step == S_DONE) {
+        return false;
+    }
+    if (all && step == S_DATA) {
+        step = S_PAD;
+    }
+    return true;
+}
+
 static void header_done(void) {
     uint32_t spare = head[6] | head[7] | le32(head + 12);
     length = le32(head + 8);
@@ -66,8 +78,9 @@ static void header_done(void) {
         finish(DPN_OK);
     } else if (head[5] == 'U' && length > DP_CLIP_MAX) {
         finish(DPN_TOO_BIG);                // refused before it can harm the clip that is there
-    } else if ((head[5] == 'U' || head[5] == 'L') && length > 0) {
+    } else if ((head[5] == 'U' && length > 0) || head[5] == 'L') {
         live = head[5] == 'L';
+        endless = length == 0;
         step = S_BEGIN;
     } else {
         finish(DPN_BAD_REQUEST);
@@ -116,9 +129,9 @@ uint32_t dpn_data(const uint8_t *data, uint32_t len) {
         finish(DPN_TAKEN_OVER);
         return len;
     }
-    n = length - got;
-    if (n > len) {
-        n = len;
+    n = len;
+    if (!endless && n > length - got) {
+        n = length - got;
     }
     if (live) {
         uint32_t room = live_room();
@@ -132,7 +145,7 @@ uint32_t dpn_data(const uint8_t *data, uint32_t len) {
         memcpy(dp_clipbuf + got, data, n);
     }
     got += n;
-    if (got == length) {
+    if (!endless && got == length) {
         step = live ? S_PAD : S_COMMIT;
     }
     return n;
@@ -203,7 +216,7 @@ bool dpn_reply(uint8_t reply[DPN_HEADER]) {
         reply[4] = 1;
         reply[5] = (uint8_t)result;
         reply[6] = (uint8_t)dp_up_state;
-        put32(reply + 8, length ? got : dp_up_len);     // (0: a status request)
+        put32(reply + 8, length || endless ? got : dp_up_len);      // (neither: a status request)
         put32(reply + 12, dp_nframes);
         step = S_DONE;
         return true;

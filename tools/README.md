@@ -93,9 +93,10 @@ python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase t
   by the Apple II. A clip that is playing is replaced: stop the player first. If the Apple II begins an
   upload of its own, that one wins.
 - **`dplive.s`** shows raw hi-res pictures (`a2pc.py --raw`, `gif2clip.py --raw`) as they come in, 11.7 a
-  second, for as long as the computer sends them. It flips without waiting for the vertical blank, so
+  second, for as long as the computer sends them (`--loop 0`: until you stop it). It flips without waiting for the vertical blank, so
   a moving edge can tear for one field.
-- **`stream`** feeds any file to `$C0nE` for a player of your own. The card keeps up to 316 KB ahead and
+- **`stream`** feeds any file to `$C0nE` for a player of your own; with `-` it passes on what another program
+  writes, as it comes, until that program ends (`camera-program | dpwifi.py stream --host NAME -`). The card keeps up to 316 KB ahead and
   makes the computer wait when that is full. Read `$C0n7`, then up to that many 256-byte pages from
   `$C0nE`, and look again. When it gives 0, `$C0nA` tells why: 7, wait for more; 8, the end (look at `$C0n7`
   once more: the last pages can arrive in between); 4, broken off. A last page that isn't full is filled up

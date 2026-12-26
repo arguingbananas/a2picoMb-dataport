@@ -74,7 +74,7 @@ a 7-hour soak played the Apple-decodes music video 522 times with every frame an
 
 On a card with the radio, the `USB-DEV-DP-WIFI` firmware (`-DA2PICOMB_WIFI=ON`) takes clips from a
 computer on the network instead of through the Apple II's serial line, and can feed the `$C0nE` byte
-stream live, for video or data of any length. The Mockingboard, USB audio and everything above work as
+stream live, for video or data of any length, or without an end. The Mockingboard, USB audio and everything above work as
 before. On an Apple II+ with an A2Pico2 Lite W, December 2026:
 
 | | through the serial line | Wi-Fi |

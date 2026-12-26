@@ -118,7 +118,6 @@ static void test_refused(void) {
     static const struct { char cmd; uint32_t length; int at; uint8_t xor, want; const char *what; } bad[] = {
         { 'U', DP_CLIP_MAX + 1, 0, 0, DPN_TOO_BIG, "too big" },
         { 'U', 0, 0, 0, DPN_BAD_REQUEST, "an empty clip" },
-        { 'L', 0, 0, 0, DPN_BAD_REQUEST, "an empty stream" },
         { 'S', 5, 0, 0, DPN_BAD_REQUEST, "status with data" },
         { 'X', 5, 0, 0, DPN_BAD_REQUEST, "an unknown command" },
         { 'U', 100, 0, 1, DPN_BAD_REQUEST, "wrong magic" },
@@ -303,6 +302,93 @@ static void test_live(void) {
     good_clip();
 }
 
+/* An endless stream (length 0): 'total' bytes, then the computer closes its sending side */
+static void endless(uint32_t total, uint32_t piece, uint32_t pages, uint32_t late) {
+    uint8_t head[DPN_HEADER], buf[4096];
+    uint32_t sent = 0, seen = 0, wrong = 0, early = 0;
+    bool answered = false, kept = true;
+    request(head, 'L', 0);
+    dpn_open();
+    send_bytes(head, 16, 16);
+    for (uint32_t k = 0; k < 2000000 && !(answered && rd(7) == 0); k++) {
+        uint32_t want = total - sent < piece ? total - sent : piece;
+        for (uint32_t i = 0; i < want; i++) buf[i] = live_byte(sent + i);
+        if (want) sent += dpn_data(buf, want);
+        else if (!answered && k > late / 2) kept &= dpn_end(true);
+        answered |= turn();
+        early += answered && sent < total;
+        CHECK(!dpn_wants_data(), "no time-out while a live stream pauses");
+        if (k < late) continue;
+        uint32_t ready = rd(7);
+        for (uint32_t i = 0; i < (ready > pages ? pages : ready) * 256; i++, seen++) {
+            wrong += rd(0xE) != (seen < total ? live_byte(seen) : 0);
+        }
+    }
+    CHECK(answered && !early && kept && reply[5] == DPN_OK && reply[6] == DP_UP_LIVE_END && get32(reply + 8) == total,
+          "endless %u: answered OK at its end (%u bytes)", total, get32(reply + 8));
+    CHECK(seen == ((total + 255) & ~255u) && wrong == 0, "endless %u: %u bytes read, %u wrong", total, seen, wrong);
+    CHECK(!dpn_end(true), "answered: the connection can be closed");
+    dpn_close(); turn();
+}
+
+static void test_endless(void) {
+    uint8_t head[DPN_HEADER];
+    endless(1, 1460, 4, 0);
+    endless(256, 1460, 4, 0);
+    endless(100001, 1460, 1, 0);
+    endless(3 * DP_LIVE_RING + 77, 1460, 8, 0);
+    endless(3 * DP_LIVE_RING + 77, 4096, 3, 1000);
+
+    /* the end can come before Core 1 has begun it, or with data still to be taken */
+    good_clip();
+    request(head, 'L', 0);
+    core1_runs = false;
+    dpn_open(); dpn_data(head, 16);
+    CHECK(dpn_end(false) && dpn_data(clip, 500) == 0 && dpn_end(false), "not begun yet: the connection is kept");
+    core1_runs = true;
+    for (int i = 0; i < 12; i++) turn();
+    CHECK(dpn_end(false) && dpn_data(clip, 500) == 500 && !answer(), "begun: the data is taken, and not ended before it is told");
+    CHECK(dpn_end(true) && answer() && reply[5] == DPN_OK && get32(reply + 8) == 500 && rd(7) == 2, "then it ends");
+    dpn_close(); turn();
+
+    dpn_open(); send_bytes(head, 16, 16);
+    bool done = false;
+    for (int i = 0; i < 100 && !done; i++) { CHECK(dpn_end(true), "kept until it is answered"); done = turn(); }
+    CHECK(done && reply[5] == DPN_OK && get32(reply + 8) == 0 && rd(0xA) == DP_UP_LIVE_END &&
+          rd(7) == 0, "an endless stream with nothing in it");
+    dpn_close(); turn();
+
+    /* broken off, or taken over by the 6502 */
+    dpn_open(); send_bytes(head, 16, 16); send_bytes(clip, 5000, 1460);
+    dpn_close(); turn(); turn();
+    CHECK(rd(0xA) == DP_UP_BAD && rd(7) == 19, "the connection is lost: broken off, not ended");
+    dpn_open(); send_bytes(head, 16, 16); send_bytes(clip, 5000, 1460);
+    wr(9, 1);
+    CHECK(dpn_end(true) && answer() && reply[5] == DPN_TAKEN_OVER, "the 6502 takes over at the end: told");
+    dpn_close(); turn();
+
+    /* a stream of known length takes no more than that */
+    request(head, 'L', 300);
+    dpn_open(); send_bytes(head, 16, 16);
+    for (int i = 0; i < 12; i++) turn();                    /* (begun) */
+    CHECK(dpn_data(clip, 500) == 300 && answer() && reply[5] == DPN_OK && get32(reply + 8) == 300 && rd(7) == 2,
+          "500 bytes for a stream of 300: the first 300");
+    dpn_close(); turn();
+
+    /* closing means what it did for everything else */
+    good_clip();
+    dpn_open(); CHECK(!dpn_end(true), "closed before the header");
+    dpn_data(head, 9); CHECK(!dpn_end(true), "closed in the header"); dpn_close(); turn();
+    request(head, 'L', 5000);
+    dpn_open(); send_bytes(head, 16, 16); send_bytes(clip, 300, 300);
+    CHECK(!dpn_end(false) && !dpn_end(true), "closed in a stream of known length"); dpn_close(); turn(); turn();
+    CHECK(rd(0xA) == DP_UP_BAD, "which is broken off");
+    good_clip();
+    request(head, 'S', 0);
+    dpn_open(); dpn_data(head, 16); CHECK(!dpn_end(true), "closed after a status request"); dpn_close(); turn();
+    CHECK(rd(0xA) == DP_UP_OK, "the clip is still there");
+}
+
 /* Core 1 begins and commits in pieces, and the 6502 can get in between any two of them */
 static void test_between_pieces(void) {
     uint8_t head[DPN_HEADER];
@@ -353,6 +439,7 @@ int main(void) {
     test_6502_takes_over();
     test_taken_over_at_the_end();
     test_live();
+    test_endless();
     printf("data port network host tests: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

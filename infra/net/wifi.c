@@ -172,6 +172,7 @@ static struct tcp_pcb *client;
 static struct pbuf *pending;                // received, not yet taken by dp_net.c
 static uint32_t heard_ms;                   // when the computer last sent something, or had its answer
 static bool answered;                       // it has been sent its answer
+static bool ended;                          // it has closed its sending side, after an endless stream
 static uint8_t reply[DPN_HEADER];
 
 static void client_gone(void) {
@@ -213,10 +214,56 @@ static void on_error(void *arg, err_t err) {  // lwIP has freed the connection
     client_gone();
 }
 
+static void hand_over(void) {               // what has come in, to dp_net.c
+    while (pending) {
+        uint32_t n = dpn_data(pending->payload, pending->len);
+        if (n == 0) {
+            break;                          // the live buffer is full, or Core 1 is still to begin
+        }
+        tcp_recved(client, (uint16_t)n);
+        pending = pbuf_free_header(pending, (uint16_t)n);
+    }
+}
+
+// Adds a packet to 'pending', filling up the last buffer there first. The radio's driver has only
+// PBUF_POOL_SIZE of them for all that comes in: many small packets, each in one of its own, would use them
+// up while the 6502 isn't reading.
+static void keep(struct pbuf *p) {
+    if (pending) {
+        struct pbuf *last = pending;
+        while (last->next) {
+            last = last->next;
+        }
+        uint8_t *end = (uint8_t *)last + LWIP_MEM_ALIGN_SIZE(sizeof(struct pbuf)) + LWIP_MEM_ALIGN_SIZE(PBUF_POOL_BUFSIZE);
+        uint8_t *to = (uint8_t *)last->payload + last->len;
+        bool from_pool = (last->type_internal & PBUF_TYPE_ALLOC_SRC_MASK) == PBUF_TYPE_ALLOC_SRC_MASK_STD_MEMP_PBUF_POOL;
+        if (from_pool && last->ref == 1 && p->next == NULL && p->ref == 1 && to < end) {
+            uint16_t n = (uint16_t)LWIP_MIN(end - to, p->len);
+            memcpy(to, p->payload, n);
+            last->len += n;
+            for (struct pbuf *q = pending; q; q = q->next) {
+                q->tot_len += n;
+            }
+            p->len -= n;
+            p->tot_len -= n;
+            if (p->len == 0) {
+                pbuf_free(p);
+                return;
+            }
+            memmove(p->payload, (uint8_t *)p->payload + n, p->len);     // (so that this one can be filled too)
+        }
+        pbuf_cat(pending, p);
+    } else {
+        pending = p;
+    }
+}
+
 static err_t on_receive(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) {
     (void)arg;
-    if (p == NULL) {                        // the computer has closed it
-        return client_close();
+    if (p == NULL) {                        // the computer has closed it, or only its sending side
+        hand_over();
+        ended = dpn_end(!pending);
+        return ended ? ERR_OK : client_close();     // (at once: it may connect again before server_task() runs)
     }
     if (err != ERR_OK) {
         pbuf_free(p);
@@ -225,11 +272,7 @@ static err_t on_receive(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t er
     if (!answered) {                        // (afterwards the time runs from the answer, whatever still comes)
         heard_ms = now_ms();
     }
-    if (pending) {
-        pbuf_cat(pending, p);
-    } else {
-        pending = p;
-    }
+    keep(p);
     return ERR_OK;
 }
 
@@ -244,6 +287,7 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err) {
     }
     client = pcb;
     answered = false;
+    ended = false;
     uploads++;
     heard_ms = now_ms();
     tcp_nagle_disable(pcb);
@@ -258,13 +302,9 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err) {
 }
 
 static void server_task(void) {
-    while (pending) {                       // hand over what has come in
-        uint32_t n = dpn_data(pending->payload, pending->len);
-        if (n == 0) {
-            break;                          // the live buffer is full, or Core 1 is still to begin
-        }
-        tcp_recved(client, (uint16_t)n);
-        pending = pbuf_free_header(pending, (uint16_t)n);
+    hand_over();
+    if (client && ended && !dpn_end(!pending)) {
+        client_close();
     }
     bool answer = dpn_reply(reply);         // (also finishes with a computer that has gone)
     if (!client) {

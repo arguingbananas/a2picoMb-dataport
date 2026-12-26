@@ -4,10 +4,11 @@ For the Wi-Fi builds. Runs livestream.bin on the Apple II (make -C tests/hardwar
 bytes to the card and compares the two check bytes the 6502 made for each 256-byte page.
 
   python3 PATH/tests/hardware/livestream_check.py --port /dev/ttyS0 --host a2pico-1234.local
-      [--bytes 1000000] [--pause MS] [--break-at N] [--repeat N]        (from an a2kit checkout)
+      [--bytes 1000000] [--pause MS] [--break-at N] [--endless] [--repeat N]     (from an a2kit checkout)
 
 --pause makes the 6502 wait that long after every page: the card has to hold the computer back.
 --break-at drops the connection after N bytes: the 6502 has to see that, and what came before must be right.
+--endless doesn't tell the card the length: the stream ends when the computer closes its sending side.
 """
 import argparse
 import os
@@ -36,18 +37,20 @@ def sums(data):
     return bytes(out)
 
 
-def feed(host, data, break_at, result):
+def feed(host, data, break_at, endless, result):
     try:
         with socket.create_connection((host, 6502), timeout=10) as s:
             s.settimeout(None)
             # Leaving before the answer resets the connection, so that the card isn't kept busy (dpwifi.py)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-            s.sendall(struct.pack("<4sB1sHII", b"A2DN", 1, b"L", 0, len(data), 0))
+            s.sendall(struct.pack("<4sB1sHII", b"A2DN", 1, b"L", 0, 0 if endless else len(data), 0))
             t = time.monotonic()
             s.sendall(data if break_at is None else data[:break_at])
             if break_at is not None:
                 time.sleep(0.5)
                 return
+            if endless:
+                s.shutdown(socket.SHUT_WR)
             s.settimeout(120)
             got = b""
             while len(got) < 16:
@@ -68,6 +71,7 @@ def main():
     ap.add_argument("--bytes", type=int, default=1000000)
     ap.add_argument("--pause", type=int, default=0, metavar="MS")
     ap.add_argument("--break-at", type=int)
+    ap.add_argument("--endless", action="store_true")
     ap.add_argument("--repeat", type=int, default=1)
     a = ap.parse_args()
     if not 1 <= a.bytes <= 8192 * 256 or not 0 <= a.pause <= 255:
@@ -81,7 +85,7 @@ def main():
         s.send_blob(bytes((a.pause,)), PAUSE)
         s.send_blob(open(os.path.join(HERE, "livestream.bin"), "rb").read(), CODE)
         result = {}
-        feeder = threading.Thread(target=feed, args=(a.host, data, a.break_at, result), daemon=True)
+        feeder = threading.Thread(target=feed, args=(a.host, data, a.break_at, a.endless, result), daemon=True)
         feeder.start()                              # first, so an old stream's end isn't taken for this one's
         time.sleep(1)
         s.finish(CODE)
