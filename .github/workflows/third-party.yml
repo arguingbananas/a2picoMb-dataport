@@ -30,7 +30,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          titles=$(gh issue list --state all --limit 1000 --json title --jq '.[].title')
+          titles=$(gh issue list --app github-actions --state all --limit 1000 --json title --jq '.[].title')
           failed=0
           report() {      # TITLE LINK
             if grep -qxF "$1" <<< "$titles"; then echo "  there is an issue about it already"; return; fi
