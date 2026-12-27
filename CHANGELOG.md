@@ -18,6 +18,10 @@ data port revision. a2picoMb's own changes are in its
 - New: **crash report** (build option `A2PICOMB_CRASH_REPORT`, off by default; USB builds). If the firmware
   crashes or Core 0 hangs, the card restarts by itself and says where it happened on its USB serial port.
   Without it, the sound and USB just stop until the power is switched off.
+- New, experimental: **signed firmware updates over Wi-Fi** (build option `A2PICOMB_OTA`, off by default, with
+  `A2PICOMB_WIFI`; `dpwifi.py sign` and `update`). The card keeps two firmwares: a new one goes into the slot not in
+  use, starts on trial, and if it doesn't work the card goes back to the one before by itself. It takes only a
+  higher version, signed (Ed25519) with the key its firmware was built with. See the README, "Updates over Wi-Fi".
 - The chip runs at 225 MHz instead of 200, at 1.15 V. With Wi-Fi busy, 17 of 792 timer test runs had a
   read answered too late at 200 MHz, none of 792 at 225.
 - The card recognises its radio also when the firmware starts later than usual after power-on.

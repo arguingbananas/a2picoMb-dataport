@@ -27,6 +27,9 @@
 #if A2PICOMB_CRASH_REPORT
 #include "crash.h"
 #endif
+#if A2PICOMB_OTA
+#include "ota.h"
+#endif
 
 static void main_loop(void) {
 #if A2PICOMB_CRASH_REPORT
@@ -35,6 +38,9 @@ static void main_loop(void) {
     while (true) {
 #if A2PICOMB_CRASH_REPORT
         crash_task();
+#endif
+#if A2PICOMB_OTA
+        ota_task();
 #endif
         audio_sink_task();
 

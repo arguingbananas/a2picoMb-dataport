@@ -69,6 +69,7 @@ jobs:
           - { name: USB_DEVICE-DATAPORT-NODMA, backend: USB_DEVICE, dataport: "ON", dma_window: "OFF" }
           - { name: USB_DEVICE-DATAPORT-WIFI, backend: USB_DEVICE, dataport: "ON", wifi: "ON" }
           - { name: USB_DEVICE-DATAPORT-WIFI-CRASH, backend: USB_DEVICE, dataport: "ON", wifi: "ON", crash: "ON" }
+          - { name: USB_DEVICE-DATAPORT-WIFI-OTA, backend: USB_DEVICE, dataport: "ON", wifi: "ON", ota: "ON" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -90,11 +91,20 @@ jobs:
           PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
           CFLAGS: -Wall -Wextra -Wno-unused-parameter   # added to the SDK's flags (CMAKE_C_FLAGS would replace them)
         run: |
-          cmake -B build -DA2PICOMB_AUDIO_BACKEND=${{ matrix.backend }} -DA2PICOMB_DATAPORT=${{ matrix.dataport }} -DA2PICOMB_DMA_WINDOW=${{ matrix.dma_window || 'ON' }} -DA2PICOMB_WIFI=${{ matrix.wifi || 'OFF' }} -DA2PICOMB_CRASH_REPORT=${{ matrix.crash || 'OFF' }} -DCMAKE_BUILD_TYPE=Release
+          # Updates over Wi-Fi need a key: one for this run only
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/ota.pem"
+          openssl pkey -in "$RUNNER_TEMP/ota.pem" -pubout -out "$RUNNER_TEMP/ota-public.pem"
+          cmake -B build -DA2PICOMB_AUDIO_BACKEND=${{ matrix.backend }} -DA2PICOMB_DATAPORT=${{ matrix.dataport }} -DA2PICOMB_DMA_WINDOW=${{ matrix.dma_window || 'ON' }} -DA2PICOMB_WIFI=${{ matrix.wifi || 'OFF' }} -DA2PICOMB_CRASH_REPORT=${{ matrix.crash || 'OFF' }} -DA2PICOMB_OTA=${{ matrix.ota || 'OFF' }} -DA2PICOMB_OTA_KEY="$RUNNER_TEMP/ota-public.pem" -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j "$(nproc)" 2>&1 | tee build.log
           test "${PIPESTATUS[0]}" -eq 0
       - name: No new compiler warnings
         run: python3 tests/check_warnings.py build.log
+      - name: Sign the firmware, and make the way back
+        if: matrix.ota == 'ON'
+        run: |
+          python3 tools/dpwifi.py sign --key "$RUNNER_TEMP/ota.pem" build/a2picoMb-*-OTA_*.uf2
+          python3 infra/ota/leave_slots.py build/a2picoMb-*-OTA_*.uf2 "$RUNNER_TEMP/back.uf2"
+          test -s build/two-slots.uf2
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: "3.12"
@@ -113,6 +123,7 @@ jobs:
           pip install -r tests/timing/requirements.txt
           for elf in build/*.elf; do python tests/pio/test_pio.py "$elf"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        if: matrix.ota != 'ON'          # its key is gone, so it could never be updated over Wi-Fi
         with:
           name: firmware-${{ matrix.name }}
           path: build/*.uf2

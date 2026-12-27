@@ -9,8 +9,12 @@
 
 #include "dataport.h"
 #include "dp_net.h"
+#if A2PICOMB_OTA
+#include "ota.h"
+#include "ota_update.h"
+#endif
 
-static enum { S_IDLE, S_HEADER, S_BEGIN, S_DATA, S_PAD, S_COMMIT, S_CHECK, S_REPLY, S_DONE } step;
+static enum { S_IDLE, S_HEADER, S_BEGIN, S_DATA, S_PAD, S_COMMIT, S_CHECK, S_REPLY, S_DONE, S_FIRMWARE } step;
 static uint8_t head[DPN_HEADER];
 static uint32_t got, length, result;        // bytes of the header or the data so far
 static bool live, abort_due;
@@ -51,11 +55,16 @@ void dpn_close(void) {
     if ((step == S_BEGIN && asked) || step == S_DATA || step == S_PAD || (step == S_COMMIT && !asked)) {
         abort_due = true;
     }
+#if A2PICOMB_OTA
+    if (step == S_FIRMWARE) {
+        ota_cancel();
+    }
+#endif
     step = S_IDLE;
 }
 
 bool dpn_wants_data(void) {
-    return step == S_HEADER || (step == S_DATA && !live);
+    return step == S_HEADER || (step == S_DATA && !live) || step == S_FIRMWARE;
 }
 
 bool dpn_end(bool all) {
@@ -82,6 +91,22 @@ static void header_done(void) {
         live = head[5] == 'L';
         endless = length == 0;
         step = S_BEGIN;
+#if A2PICOMB_OTA
+    } else if (head[5] == 'F') {
+        uint32_t r = ota_begin(length);
+        if (r == OTA_OK) {
+            step = S_FIRMWARE;
+        } else {
+            finish(r);
+        }
+    } else if (head[5] == 'R' && length == 0) {
+        finish(!ota_ready() ? OTA_BAD : ota_in_use() ? OTA_BUSY : OTA_OK);
+        if (result == OTA_OK) {
+            ota_restart();
+        }
+    } else if (head[5] == 'I' && length == 0) {
+        finish(DPN_OK);
+#endif
     } else {
         finish(DPN_BAD_REQUEST);
     }
@@ -122,6 +147,13 @@ uint32_t dpn_data(const uint8_t *data, uint32_t len) {
     if (step == S_REPLY || step == S_DONE || step == S_IDLE) {
         return len;                         // answered (or refused) already: nothing more is wanted
     }
+#if A2PICOMB_OTA
+    if (step == S_FIRMWARE) {
+        n = ota_data(data, len);
+        got += n;
+        return n;
+    }
+#endif
     if (step != S_DATA) {
         return 0;                           // Core 1 hasn't begun it yet: offer it again
     }
@@ -218,8 +250,23 @@ bool dpn_reply(uint8_t reply[DPN_HEADER]) {
         reply[6] = (uint8_t)dp_up_state;
         put32(reply + 8, length || endless ? got : dp_up_len);      // (neither: a status request)
         put32(reply + 12, dp_nframes);
+#if A2PICOMB_OTA
+        if (head[5] == 'I' && result == DPN_OK) {
+            put32(reply + 8, ota_version());
+            put32(reply + 12, ota_state());
+        }
+#endif
         step = S_DONE;
         return true;
+#if A2PICOMB_OTA
+    case S_FIRMWARE: {
+        uint32_t r = ota_work();
+        if (r != OTA_MORE) {
+            finish(r);
+        }
+        return false;
+    }
+#endif
     default:
         return false;
     }

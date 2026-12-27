@@ -10,25 +10,39 @@ Needs the Wi-Fi firmware (a2picoMb-USB-DEV-DP-WIFI) on a card with the radio.
   dpwifi.py send --host a2pico-1234.local CLIP    put an .a2pc or .a2pd clip on the card
   dpwifi.py stream --host a2pico-1234.local FILE  feed the byte stream ($C0nE) live, any length
   PROGRAM | dpwifi.py stream --host ... -         the same from a program, as it comes, until it ends
+  dpwifi.py sign --key PRIVATE.pem FILE.uf2       sign a firmware: writes FILE.uf2.sig (experiment)
+  dpwifi.py update --host a2pico-1234.local FILE.uf2   put it on a card with update slots (experiment)
 
 The network is set over the card's USB cable, and only that way. The card keeps the password in its
-flash, not encrypted: `forget` erases it. Anyone on the same network can send the card clips; that is
-all they can do. Setting the network needs pyserial (in a2kit's requirements); the rest nothing.
+flash, not encrypted: `forget` erases it. Anyone on the same network can send the card clips and,
+if it has update slots, newer firmware signed with its key. Setting the network needs pyserial (in a2kit's
+requirements), signing a firmware needs openssl; the rest nothing.
 """
 import argparse
 import getpass
+import hashlib
 import os
 import select
 import socket
 import struct
+import subprocess
 import sys
+import tempfile
 import time
 
 PORT = 6502
 CLIP_MAX = 320 * 1024
 REPLY = struct.Struct("<4sBBBBII")
 RESULT = {0: "OK", 1: "the card says the clip is bad", 2: "the Apple II began an upload of its own",
-          3: "too big for the card", 4: "the card didn't understand (another version?)"}
+          3: "too big for the card", 4: "the card didn't understand (another version?)",
+          5: "the Apple II is using the card: stop what it plays, and try again in a few seconds",
+          6: "the firmware arrived damaged, or the card holds none to start",
+          7: "the card has no free firmware slot (one on trial isn't kept yet, a restart is due, or no two-slot layout)",
+          8: "the firmware is too big for a slot",
+          9: "the signature isn't from the key this card's firmware was built with",
+          10: "too many updates in a short time: try again in 10 minutes, or switch the power off and on",
+          11: "its version isn't higher than the one that runs"}
+SIGNED = b"a2picoMb-dataport firmware 1\n"         # OTA_SIGNED in infra/ota/ota_update.h
 STATE = {0: "no clip", 1: "receiving from the Apple II", 2: "checking", 3: "clip OK", 4: "clip bad",
          5: "upload too big", 6: "receiving over Wi-Fi", 7: "live stream", 8: "live stream, all received"}
 
@@ -141,6 +155,146 @@ def stream(host, source, length, connected=None):
     return request(host, b"L", length, chunks(), timeout=None, connected=connected)
 
 
+RP2350_ARM_S = 0xE48BFF59
+
+
+def firmware_image(path):
+    """The firmware in a .uf2 as the bytes its slot is to hold."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if not data or len(data) % 512:
+        raise SystemExit("not a .uf2 file, or not all of it")
+    pages, numbers = {}, []
+    for at in range(0, len(data), 512):
+        m0, m1, _, addr, size, number, total, family = struct.unpack_from("<8I", data, at)
+        if (m0, m1) != (0x0A324655, 0x9E5D5157):
+            raise SystemExit("not a .uf2 file")
+        if family == RP2350_ARM_S:
+            pages[addr - 0x10000000] = data[at + 32:at + 32 + size]
+            numbers.append((number, total))
+    if numbers != [(n, len(numbers)) for n in range(len(numbers))]:
+        raise SystemExit("that .uf2 file isn't complete: get it, or build it, again")
+    if not pages or min(pages) != 0 or any(a % 256 or len(p) != 256 for a, p in pages.items()):
+        raise SystemExit("no firmware for this card in that file")
+    image = bytearray(b"\xff" * (max(pages) + 256))
+    for addr, page in pages.items():
+        image[addr:addr + 256] = page
+    # Its block for the boot ROM must say "on trial" (0x8000). Without that it was built for a card without
+    # slots, and once started it would stay, right or wrong.
+    block = image.find(b"\xd3\xde\xff\xff\x42\x01", 0, 4096)
+    if block < 0 or not image[block + 7] & 0x80:
+        raise SystemExit("that firmware is for cards without update slots (it wasn't built with A2PICOMB_OTA)")
+    return bytes(image)
+
+
+def image_version(image):
+    """(major, minor) from the boot ROM's block: items of a type, a length in words and what is in them"""
+    at = image.find(b"\xd3\xde\xff\xff\x42\x01", 0, 4096) + 4
+    while 0 < at < 4088 and image[at] != 0xFF:
+        if image[at] == 0x48:
+            minor, major = struct.unpack_from("<HH", image, at + 4)
+            return major, minor
+        words = image[at + 1] | (image[at + 2] << 8 if image[at] & 0x80 else 0)
+        at += 4 * words or 4096
+    raise SystemExit("that firmware has no version")
+
+
+def pieces(image):
+    """The image as it goes to the card (infra/ota/ota_update.h): each sector with the SHA-256 of the next one
+    after it. Returns the first one's SHA-256 and the pieces."""
+    out, after = [], b""
+    for at in reversed(range(0, len(image), 4096)):
+        out.append(image[at:at + 4096] + after)
+        after = hashlib.sha256(out[-1]).digest()
+    return after, out[::-1]
+
+
+def sign(image, key):
+    """What goes to the card before the image: the first piece's SHA-256, and the signature by the private key
+    in the file (Ed25519, PEM). openssl does the signing and asks for the key's passphrase if it has one."""
+    digest = pieces(image)[0]
+    with tempfile.TemporaryDirectory() as folder:       # openssl can't sign this way from a pipe
+        text = os.path.join(folder, "text")
+        with open(text, "wb") as f:
+            f.write(SIGNED + struct.pack("<I", len(image)) + digest)
+        try:
+            signed = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", text],
+                                    stdout=subprocess.PIPE, check=True).stdout
+        except (OSError, subprocess.CalledProcessError) as e:
+            raise SystemExit("can't sign with %s (this needs OpenSSL 3): %s" % (key, e))
+    if len(signed) != 64:
+        raise SystemExit("%s isn't an Ed25519 key" % key)
+    return digest + signed
+
+
+def signature(path, image, key):
+    """From the private key if one is given, or from the .sig file beside the firmware"""
+    if key:
+        return sign(image, key)
+    try:
+        with open(path + ".sig", "rb") as f:
+            signed = f.read()
+    except FileNotFoundError:
+        raise SystemExit("%s.sig isn't there: the card only takes signed firmware (or --key PRIVATE.pem)" % path)
+    if len(signed) != 96 or signed[:32] != pieces(image)[0]:
+        raise SystemExit("%s.sig doesn't belong to that firmware" % path)
+    return signed
+
+
+def firmware_info(host):
+    """(slot, version, state) of the firmware that runs"""
+    result, _, version, state = request(host, b"I", 0, [], timeout=5.0)
+    if result:
+        raise SystemExit("the card's firmware has no update over Wi-Fi")
+    slot = "AB"[state & 0xFF] if state & 0xFF < 2 else "-"
+    return slot, "%d.%d" % (version >> 16, version & 0xFFFF), {1: "kept", 2: "on trial", 3: "NOT KEPT"}.get(state >> 8, "starting")
+
+
+def update(host, path, key=None):
+    image = firmware_image(path)
+    signed = signature(path, image, key)
+    before = firmware_info(host)
+    version = image_version(image)
+    print("the card runs version %s in slot %s (%s); this is %d.%d" % (before[1], before[0], before[2], *version))
+    if version <= tuple(map(int, before[1].split("."))):
+        print("not updated: %s. Build it with a higher A2PICOMB_OTA_VERSION, or put it on by USB" % RESULT[11])
+        return 1
+    start = time.monotonic()
+    parts = [signed] + pieces(image)[1]
+    result = request(host, b"F", sum(map(len, parts)), parts, timeout=60.0)[0]
+    if result:
+        print("not updated: %s" % RESULT.get(result, result))
+        return 1
+    print("%d bytes sent and checked in %.1f s; starting it" % (len(image), time.monotonic() - start))
+    result = request(host, b"R", 0, [])[0]
+    if result:
+        print("not started: %s" % RESULT.get(result, result))
+        return 1
+    time.sleep(3)
+    end, seen = time.monotonic() + 120, None
+    while time.monotonic() < end:
+        try:
+            now = firmware_info(host)
+        except SystemExit:
+            time.sleep(1)
+            continue
+        if now != seen:
+            print("  %4.1f s: version %s in slot %s (%s)" % (time.monotonic() - start, now[1], now[0], now[2]))
+        seen = now
+        if now[2] == "kept":
+            if now[0] != before[0]:
+                if now[1] == "%d.%d" % version:
+                    print("updated")
+                    return 0
+                print("NOT updated: another firmware was started. Did someone else send one?")
+                return 1
+            print("NOT updated: the new firmware didn't keep itself, and the card went back to the one before")
+            return 1
+        time.sleep(1)
+    print("the card hasn't come back: it is not on the network, or needs its power switched off and on")
+    return 1
+
+
 def report(result, state, count, frames):
     print("%s; the card: %s, %d bytes, %d frames" % (RESULT.get(result, result), STATE.get(state, state), count, frames))
     return 0 if result == 0 else 1
@@ -159,6 +313,13 @@ def main():
     where = p.add_mutually_exclusive_group(required=True)
     where.add_argument("--usb", metavar="DEVICE")
     where.add_argument("--host")
+    p = sub.add_parser("update", help="put a new firmware on the card (experiment)")
+    p.add_argument("--host", required=True)
+    p.add_argument("--key", metavar="PRIVATE.pem", help="sign it now (otherwise FILE.sig has to be there)")
+    p.add_argument("file")
+    p = sub.add_parser("sign", help="sign a firmware: writes FILE.sig")
+    p.add_argument("--key", required=True, metavar="PRIVATE.pem")
+    p.add_argument("file")
     for name, what in (("send", "put a clip on the card"), ("stream", "feed the byte stream live")):
         p = sub.add_parser(name, help=what)
         p.add_argument("--host", required=True)
@@ -192,6 +353,14 @@ def main():
             print(usb_command(a.usb, "wifi status"))
             return 0
         return report(*request(a.host, b"S", 0, []))
+    if a.command == "update":
+        return update(a.host, a.file, a.key)
+    if a.command == "sign":
+        signed = sign(firmware_image(a.file), a.key)
+        with open(a.file + ".sig", "wb") as f:
+            f.write(signed)
+        print("%s.sig" % a.file)
+        return 0
     if a.command == "send":
         with open(a.file, "rb") as f:
             blob = f.read()
