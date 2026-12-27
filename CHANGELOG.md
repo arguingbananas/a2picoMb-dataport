@@ -6,6 +6,11 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
+## 2026-12-11-dp4
+
+In the firmware of this release: 225 MHz, and the radio recognised after a late start. Wi-Fi, updates over it and the
+crash report are build options that it doesn't include; the rest is tools and the Bluetooth build.
+
 - New, experimental: **the data port over Wi-Fi**, for cards with the radio (build option `A2PICOMB_WIFI`,
   off by default; `a2picoMb-USB-DEV-DP-WIFI_<VERSION>.uf2`). A computer on the network can put a clip on
   the card in a fraction of a second instead of about a minute, and stream live data to the Apple II, of any
