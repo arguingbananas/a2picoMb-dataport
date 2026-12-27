@@ -386,6 +386,13 @@ These are a2picoMb-dataport's, not upstream a2picoMb's.
   their end and their breaking off), and its settings (the USB commands and the record in flash). The
   mb_core tests also run a second time with that build's Core 1 steps (`test_mb_core_wifi`). The radio
   and lwIP themselves (`infra/net/wifi.c`) are only tested on the card.
+- **`tests/host/test_ota.c`** (run by `make -C tests/host`): updates over Wi-Fi (`infra/ota/ota_update.c`) into a
+  pretend flash, with Monocypher checking real signatures: one that goes well, every kind that must be refused
+  (another key, a damaged signature, piece or length, an older version, too big, too often, while the Apple II uses the card), and
+  breaking off anywhere, after which nothing can be started. The slots, the trial and the restart (`ota.c`) are only
+  tested on the card. On 26 Dec 2026, on an A2Pico2 Lite W in a II+: three updates over Wi-Fi went on; another key, no
+  signature, one wrong bit, cut off, older and equal were refused; a firmware that doesn't keep itself was
+  replaced by the one before; Ctrl-Reset in the middle of writing (7 times) and the power switched off in the middle did no harm.
 - **`tests/clips`** (`make -C tests/clips`): the clip formats of `tools/a2pc.py` and `tools/a2pd.py` on
   synthetic clips: round trips, the same version 1 clip through the card's own decoder
   (`dataport/clipdec.c`), damaged and short clips refused, and version 2's sync bytes and screen holes.

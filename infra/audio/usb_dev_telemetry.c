@@ -8,6 +8,9 @@
 #if A2PICOMB_CRASH_REPORT
 #include "crash.h"
 #endif
+#if A2PICOMB_OTA
+#include "ota.h"
+#endif
 #include "mb_core.h"
 #include "tusb.h"
 #include "pico/bootrom.h"
@@ -159,6 +162,9 @@ static void usb_dev_emit_telemetry(uint32_t now_ms, bool streaming, uint32_t rin
         return;
     }
     s_last_log_ms = now_ms;
+#if A2PICOMB_OTA
+    usb_dev_cdc_logf("%s", ota_line());     // with every report, once a second
+#endif
 
     uint16_t pk_l = s_peak_left;
     uint16_t pk_r = s_peak_right;

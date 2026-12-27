@@ -17,7 +17,8 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
   there). Host C compiler for `tests/host`.
 
 - The Wi-Fi variant (`-DA2PICOMB_WIFI=ON`: `infra/net`, `dataport/dp_net.c`) is experimental and off by
-  default. Never put a real network's name or password in code, logs, docs or commits.
+  default. So are signed firmware updates over it (`-DA2PICOMB_OTA=ON`: `infra/ota`, `third_party/monocypher`, kept
+  unchanged). Private signing keys never go into the repository, logs or CI. Never put a real network's name or password in code, logs, docs or commits.
 
 ## Commands
 

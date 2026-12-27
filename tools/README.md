@@ -115,6 +115,7 @@ python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase t
   `$C0nE`, and look again. When it gives 0, `$C0nA` tells why: 7, wait for more; 8, the end (look at `$C0n7`
   once more: the last pages can arrive in between); 4, broken off. A last page that isn't full is filled up
   with zeros. The protocol is in `dataport/dp_net.h`.
+- **`sign`** and **`update`** put a new firmware on a card built for that: see "Updates over Wi-Fi" in the main README.
 - If it doesn't connect, `status --usb` shows `err`: -2 no such network, -3 wrong password. The card tries
   again by itself, and while it does, or is told a new network, the sound can stop for a moment.
 

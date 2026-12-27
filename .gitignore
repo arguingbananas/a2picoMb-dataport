@@ -6,6 +6,7 @@ tests/host/test_mb_core_wifi
 tests/host/test_dataport
 tests/host/test_dp_net
 tests/host/test_wifi_config
+tests/host/test_ota
 tests/host/test_replay
 tests/hardware/*.bin
 tests/hardware/*.o
@@ -17,6 +18,8 @@ tests/hardware/.slot
 *.a2pd
 *.mkv
 __pycache__/
+# signing keys never belong here
+*.pem
 test/
 # local notes and editor files
 CLAUDE.local.md

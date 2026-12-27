@@ -2,8 +2,9 @@
  * The data port over Wi-Fi: see wifi.h. All of it runs in Core 0's main loop (the SDK's polled
  * network stack), between audio blocks; only the USB serial bytes come from an interrupt.
  *
- * Anyone on the same network can send the card a clip: there is no password on port 6502. That is all
- * they can do: the commands that change the network come over USB only.
+ * Anyone on the same network can send the card a clip: there is no password on port 6502. In a
+ * build with update slots (A2PICOMB_OTA) they can also send it newer firmware signed with its key,
+ * and restart it into that. The commands that change the network come over USB only.
  * SPDX-License-Identifier: MIT
  */
 #if A2PICOMB_CRASH_REPORT
@@ -145,7 +146,12 @@ void wifi_run(void (*main_loop)(void)) {
 
 // ---- the network kept in flash ----
 
-static const uint8_t *flash_record(void) { return (const uint8_t *)(XIP_BASE + WIFI_FLASH_OFFSET); }
+#if A2PICOMB_OTA                // the firmware runs from a slot, mapped to XIP_BASE; the record is outside both
+#define RECORD_BASE XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE
+#else
+#define RECORD_BASE XIP_BASE
+#endif
+static const uint8_t *flash_record(void) { return (const uint8_t *)(RECORD_BASE + WIFI_FLASH_OFFSET); }
 
 // About 50 ms with Core 0's interrupts off (a gap in the sound). Core 1 goes on serving the bus: all
 // it runs is in RAM. (Ctrl-Reset in those 50 ms is the exception: its interrupt starts in flash.)
@@ -485,6 +491,13 @@ void wifi_init(void) {
         enter(W_WAIT);
         since -= WIFI_RETRY_MS;
     }
+}
+
+bool wifi_joined(void) { return state == W_UP; }
+
+void wifi_stop(void) {          // (an access point can be slow to take a card back that vanished: 17 s seen)
+    leave();
+    enter(W_OFF);
 }
 
 void wifi_task(void) {

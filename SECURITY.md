@@ -29,6 +29,14 @@ branch is supported.
   is in it. The network can't be changed from the network, only over USB. The Wi-Fi password is kept in
   the card's flash unencrypted: anyone with the card in hand can read it out. `dpwifi.py forget` erases
   it. The card also answers pings and mDNS (its name). Don't open port 6502 to the internet.
+- **Updates over Wi-Fi (`A2PICOMB_OTA`, experimental, not in releases) trust one key.** The card takes a firmware from the
+  network only if it is signed (Ed25519) with the private key that belongs to the public key it was built
+  with, and only a higher version than the one that runs, so that an old signed firmware can't bring its faults
+  back. Every 4 KB is checked against the signature before it is written. Anyone on the network can still
+  try, and can send the card a newer firmware you signed; after 8 updates in a row it takes one every 10 minutes, to spare the flash. The
+  private key never goes near the card: keep it safe. If it gets out, send an update with a new key, or
+  switch the network off (`dpwifi.py forget`). The firmware isn't secret, and this doesn't protect against
+  someone at the card's USB or BOOTSEL.
 - **The Apple II has no memory protection.** Programs running on it, players included, can do
   anything on it, and can make the card play any sound or clip. The `dpplayd` player checks the
   byte stream it reads and stops instead of writing outside the hi-res page if it gets out of step.

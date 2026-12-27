@@ -97,6 +97,55 @@ before. On an Apple II+ with an A2Pico2 Lite W, December 2026:
   with interrupts off, none had. See `tests/README.md`, "Under Wi-Fi traffic".
 - Only tested on an A2Pico2 Lite W, on one Apple II+, with one access point, WPA2.
 
+### Updates over Wi-Fi (experimental)
+
+With `-DA2PICOMB_OTA=ON` as well, the card takes new firmware over the network, signed with your own key, and
+goes back to the one before by itself if the new one doesn't work. You build and sign it yourself: the
+releases don't have this. It needs Python 3, and OpenSSL 3 for the key and the signing.
+
+**Once:**
+
+1. Make a key pair, outside this folder. The first command asks for a passphrase:
+
+       (umask 077; openssl genpkey -algorithm ed25519 -aes256 -out ~/ota-private.pem)
+       openssl pkey -in ~/ota-private.pem -pubout -out ~/ota-public.pem
+
+   The public key goes into the firmware. Keep the private one to yourself, with a copy somewhere safe:
+   without it the card can only be updated by USB, and anyone who has it, and its passphrase, can make
+   firmware your card accepts.
+2. Build version 1:
+
+       cmake -B build-ota -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DA2PICOMB_WIFI=ON \
+             -DA2PICOMB_OTA=ON -DA2PICOMB_OTA_KEY=$HOME/ota-public.pem -DA2PICOMB_OTA_VERSION=1 -DCMAKE_BUILD_TYPE=Release
+       cmake --build build-ota
+
+3. Put the card into its boot loader (step 1 under "Use") and copy `build-ota/two-slots.uf2` to its drive. The drive
+   goes away and comes back. Then copy `build-ota/a2picoMb-USB-DEV-DP-WIFI-OTA_<VERSION>.uf2` to it. If the drive
+   doesn't come back, the card has started a firmware left over in a slot: put it into its boot
+   loader again, and copy the second file.
+4. Set the network as in [`tools/README.md`](tools/README.md#wi-fi), if the card doesn't have it yet. The card's
+   USB serial port should say `[OTA] slot A version 1.1 kept`.
+
+**Each update:** build with a higher `A2PICOMB_OTA_VERSION` (1 to 65535), sign, and send it while the Apple II isn't
+using the card:
+
+    python3 tools/dpwifi.py sign --key ~/ota-private.pem build-ota/a2picoMb-USB-DEV-DP-WIFI-OTA_<VERSION>.uf2
+    python3 tools/dpwifi.py update --host a2pico-1234.local build-ota/a2picoMb-USB-DEV-DP-WIFI-OTA_<VERSION>.uf2
+
+It takes about 5 seconds to send, and the card is back some 20 seconds later. Its restart resets the
+Mockingboard and drops the clip on the card, and until it is back the Apple II can't use the card. Things to know:
+
+- A new firmware is on trial until it has run for 5 seconds and is on the network again. If it isn't within a minute, or stops,
+  the card goes back to the one before.
+- An update that breaks off, or a power-off in the middle, leaves the firmware that runs as it was. Send it again.
+- An older or equal version is refused: build it again with a higher number, or put it on by USB.
+- To change the key, send an update signed with the old key and built with the new one.
+- **To go back to a firmware without this**, a release for example, don't copy it to the drive as it is: the card would
+  put it into a slot, and the Apple II may then not start. Run `python3 infra/ota/leave_slots.py FIRMWARE.uf2 back.uf2`
+  and copy `back.uf2`.
+- It can't be combined with the crash report (`A2PICOMB_CRASH_REPORT`) yet.
+- Only tested on an A2Pico2 Lite W, on one Apple II+.
+
 ## Build
 
 You need:
@@ -123,6 +172,8 @@ window has only been tested on an A2Pico2 Lite W; on other boards, try the NODMA
 come out wrong, and please open an issue. Add `-DA2PICOMB_WIFI=ON` for the Wi-Fi variant. Leave out `-DA2PICOMB_DATAPORT=ON` for upstream's plain
 USB-DEV firmware, or use `-DA2PICOMB_AUDIO_BACKEND=BTSTACK` for the Bluetooth one (without the data
 port). `tests/README.md` describes all the tests.
+
+`-DA2PICOMB_OTA=ON`, with the Wi-Fi variant, is described under "Updates over Wi-Fi" above.
 
 `-DA2PICOMB_CRASH_REPORT=ON` (USB builds) makes the card restart by itself after a crash or a hang, and say
 where it happened to any program that opens its serial port (`[CRASH] ...`, after half a second). The
@@ -193,7 +244,9 @@ MIT, like a2picoMb (see `LICENSE`, which keeps a2picoMb's copyright lines). Buil
   [Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD-3-Clause), with TinyUSB and BTstack as
   that SDK provides them (BTstack is used by the Bluetooth variant only; see its own license);
 - [a2pico-dataport](https://github.com/arguingbananas/a2pico-dataport) (MIT), the stand-alone
-  data port this one grew from; its tools and players are now in `tools/`.
+  data port this one grew from; its tools and players are now in `tools/`;
+- [Monocypher](https://monocypher.org) by Loup Vaillant (BSD-2-Clause or CC0-1.0), which checks the
+  signature of an update over Wi-Fi, in builds with `A2PICOMB_OTA` only.
 
 The hardware PHI0 cycle counter (a PIO state machine with a DMA mirror) and the DMA window (a PIO state
 machine that hands each read's address to a DMA chain) are ideas from

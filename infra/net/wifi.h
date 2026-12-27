@@ -12,6 +12,8 @@
 #include <stdint.h>
 
 void wifi_init(void);                       // after a2pico_init() and the audio sink
+bool wifi_joined(void);                     // on the network now
+void wifi_stop(void);                       // leave it, before a restart
 void wifi_task(void);                       // Core 0: call from the main loop
 // Run the main loop (which never returns) on a stack of its own in main memory; interrupts keep the
 // usual one. lwIP can need over 3 KB (an mDNS name conflict), and right below Core 0's usual stack is

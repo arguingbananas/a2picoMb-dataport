@@ -20,6 +20,10 @@ include(pico_sdk_import.cmake)
 set(PROJECT_NAME a2picoMb)
 option(A2PICOMB_CRASH_REPORT "Note a crash or hang, restart the card and report it on the USB port (USB_DEVICE)" OFF)
 option(A2PICOMB_CRASH_TEST "With it: crash on command from the USB port, for tests only" OFF)
+option(A2PICOMB_OTA "Experiment: signed firmware updates over Wi-Fi, two slots with rollback (needs A2PICOMB_WIFI; README, \"Updates over Wi-Fi\")" OFF)
+option(A2PICOMB_OTA_TEST_BAD "With it: a firmware that never keeps itself, for tests only" OFF)
+set(A2PICOMB_OTA_KEY "" CACHE FILEPATH "With it: the public key (PEM, Ed25519) that updates must be signed with")
+set(A2PICOMB_OTA_VERSION "1" CACHE STRING "With it: the version, 1 to 65535; the card takes only a higher one over Wi-Fi")
 project(${PROJECT_NAME} C CXX ASM)
 pico_sdk_init()
 
@@ -59,6 +63,9 @@ endif ()
 
 function(a2picomb_configure_target tgt backend enable_mock)
     add_executable(${tgt})
+    if (A2PICOMB_OTA AND A2PICOMB_DATAPORT AND backend STREQUAL "USB_DEVICE")
+        pico_hash_binary(${tgt})        # the boot ROM checks the whole image before it starts it
+    endif ()
     pico_add_extra_outputs(${tgt})
 
     target_include_directories(${tgt} PRIVATE
@@ -107,6 +114,50 @@ function(a2picomb_configure_target tgt backend enable_mock)
             target_link_options(${tgt} PRIVATE LINKER:--wrap=cyw43_await_background_or_timeout_us
                                 LINKER:--wrap=cyw43_cb_process_ethernet)
         endif ()
+    endif ()
+
+    if (A2PICOMB_OTA AND A2PICOMB_DATAPORT AND backend STREQUAL "USB_DEVICE")
+        target_include_directories(${tgt} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/infra/ota)
+        target_sources(${tgt} PRIVATE infra/ota/ota.c infra/ota/ota_update.c
+                third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
+        # -Os: 5 KB less than -O3, and an update checks one signature.
+        set_source_files_properties(third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
+                PROPERTIES COMPILE_OPTIONS -Os)
+        if (A2PICOMB_CRASH_REPORT)
+            message(FATAL_ERROR "A2PICOMB_OTA and A2PICOMB_CRASH_REPORT don't go together yet: both use the watchdog")
+        endif ()
+        if (NOT A2PICOMB_WIFI)
+            message(FATAL_ERROR "A2PICOMB_OTA needs A2PICOMB_WIFI: that is how the updates come")
+        endif ()
+        if (NOT A2PICOMB_OTA_VERSION MATCHES "^[1-9][0-9]?[0-9]?[0-9]?[0-9]?$" OR A2PICOMB_OTA_VERSION GREATER 65535)
+            message(FATAL_ERROR "A2PICOMB_OTA_VERSION must be a whole number from 1 to 65535: the boot ROM has 16 bits for it")
+        endif ()
+        file(STRINGS ${a2pico_SOURCE_DIR}/a2pico2.c sturdier_radio_check REGEX "radio_step")
+        if (NOT sturdier_radio_check)
+            message(FATAL_ERROR "A2PICOMB_OTA needs an a2pico that recognises the radio when the firmware starts late (from a slot): with the usual one the card stops the Apple II at power-on")
+        endif ()
+        if (NOT EXISTS "${A2PICOMB_OTA_KEY}")
+            message(FATAL_ERROR "A2PICOMB_OTA needs A2PICOMB_OTA_KEY, your public key for signing updates. To make one, outside the source folder:\n"
+                    "  (umask 077; openssl genpkey -algorithm ed25519 -aes256 -out ~/ota-private.pem)\n"
+                    "  openssl pkey -in ~/ota-private.pem -pubout -out ~/ota-public.pem")
+        endif ()
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        set(ota_key_dir ${CMAKE_CURRENT_BINARY_DIR}/ota_key)
+        file(MAKE_DIRECTORY ${ota_key_dir})
+        execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/infra/ota/key_header.py
+                ${A2PICOMB_OTA_KEY} ${ota_key_dir}/ota_key.h RESULT_VARIABLE key_failed)
+        if (key_failed)
+            message(FATAL_ERROR "A2PICOMB_OTA_KEY can't be used")
+        endif ()
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${A2PICOMB_OTA_KEY})
+        target_include_directories(${tgt} PRIVATE ${ota_key_dir} third_party/monocypher)
+        target_link_libraries(${tgt} PRIVATE pico_bootrom pico_flash)
+        target_compile_definitions(${tgt} PRIVATE A2PICOMB_OTA=1 A2PICOMB_OTA_TEST_BAD=$<BOOL:${A2PICOMB_OTA_TEST_BAD}>
+                PICO_CRT0_IMAGE_TYPE_TBYB=1 PICO_CRT0_VERSION_MAJOR=1 PICO_CRT0_VERSION_MINOR=${A2PICOMB_OTA_VERSION}
+                PICO_FLASH_ASSUME_CORE1_SAFE=1)
+        # The two-slot layout, which goes on the card once, before the firmware
+        add_custom_command(TARGET ${tgt} POST_BUILD COMMAND picotool partition create --quiet
+                ${CMAKE_CURRENT_SOURCE_DIR}/infra/ota/partitions.json ${CMAKE_CURRENT_BINARY_DIR}/two-slots.uf2 VERBATIM)
     endif ()
 
     target_compile_definitions(${tgt} PRIVATE
@@ -211,6 +262,9 @@ if (A2PICOMB_AUDIO_BACKEND STREQUAL "USB_DEVICE" OR A2PICOMB_AUDIO_BACKEND STREQ
         endif ()
         if (A2PICOMB_WIFI)
             string(APPEND USB_DEV_TARGET_NAME "-WIFI")
+        endif ()
+        if (A2PICOMB_OTA)
+            string(APPEND USB_DEV_TARGET_NAME "-OTA")
         endif ()
     endif ()
     string(APPEND USB_DEV_TARGET_NAME "_${VERSION}")

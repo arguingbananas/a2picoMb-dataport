@@ -10,6 +10,10 @@
  *                A last page that isn't full is filled up with zeros. Length 0: endless, or not known
  *                yet; the data ends when the computer closes its sending side (shutdown(SHUT_WR))
  *           'S': status only (length 0)
+ *   and in a build with two firmware slots (A2PICOMB_OTA, infra/ota/ota_update.h):
+ *           'F': a firmware for the slot not in use, signed (ota_update.h says how it is laid out)
+ *           'R': start the firmware just sent (length 0); the answer comes a second before the restart
+ *           'I': which firmware runs (length 0): in the answer, version for bytes, slot and state for frames
  * and the card answers once, with 16 bytes, when the clip is checked or the live data all taken
  * (bytes received: of an endless stream, modulo 2^32):
  *   "A2DN", version (1), result (DPN_*), $C0nA's state, 0, bytes received (u32), frames (u32)
@@ -23,7 +27,7 @@
 #include <stdint.h>
 
 #define DPN_HEADER 16
-enum { DPN_OK, DPN_BAD_CLIP, DPN_TAKEN_OVER, DPN_TOO_BIG, DPN_BAD_REQUEST };
+enum { DPN_OK, DPN_BAD_CLIP, DPN_TAKEN_OVER, DPN_TOO_BIG, DPN_BAD_REQUEST };     // then OTA_* in ota_update.h
 
 void dpn_open(void);                        // a computer has connected
 void dpn_close(void);                       // it has gone; an unfinished upload is dropped
