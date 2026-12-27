@@ -86,25 +86,30 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+      - name: A key for updates over Wi-Fi, for this run only
+        if: matrix.ota == 'ON'
+        run: |
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/ota.pem"
+          openssl pkey -in "$RUNNER_TEMP/ota.pem" -pubout -out "$RUNNER_TEMP/ota-public.pem"
       - name: Build
         env:
           PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
           CFLAGS: -Wall -Wextra -Wno-unused-parameter   # added to the SDK's flags (CMAKE_C_FLAGS would replace them)
         run: |
-          # Updates over Wi-Fi need a key: one for this run only
-          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/ota.pem"
-          openssl pkey -in "$RUNNER_TEMP/ota.pem" -pubout -out "$RUNNER_TEMP/ota-public.pem"
           cmake -B build -DA2PICOMB_AUDIO_BACKEND=${{ matrix.backend }} -DA2PICOMB_DATAPORT=${{ matrix.dataport }} -DA2PICOMB_DMA_WINDOW=${{ matrix.dma_window || 'ON' }} -DA2PICOMB_WIFI=${{ matrix.wifi || 'OFF' }} -DA2PICOMB_CRASH_REPORT=${{ matrix.crash || 'OFF' }} -DA2PICOMB_OTA=${{ matrix.ota || 'OFF' }} -DA2PICOMB_OTA_KEY="$RUNNER_TEMP/ota-public.pem" -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j "$(nproc)" 2>&1 | tee build.log
           test "${PIPESTATUS[0]}" -eq 0
       - name: No new compiler warnings
         run: python3 tests/check_warnings.py build.log
-      - name: Sign the firmware, and make the way back
+      - name: Sign the firmware
         if: matrix.ota == 'ON'
         run: |
           python3 tools/dpwifi.py sign --key "$RUNNER_TEMP/ota.pem" build/a2picoMb-*-OTA_*.uf2
-          python3 infra/ota/leave_slots.py build/a2picoMb-*-OTA_*.uf2 "$RUNNER_TEMP/back.uf2"
           test -s build/two-slots.uf2
+          if python3 infra/ota/leave_slots.py build/a2picoMb-*-OTA_*.uf2 "$RUNNER_TEMP/back.uf2"; then exit 1; fi
+      - name: The way back from the update slots to this firmware
+        if: matrix.ota != 'ON'
+        run: python3 infra/ota/leave_slots.py build/a2picoMb-*.uf2 "$RUNNER_TEMP/back.uf2"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: "3.12"

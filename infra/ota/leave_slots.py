@@ -27,6 +27,10 @@ def main(source, target):
         sys.exit("no firmware for this card in %s" % source)
     if [BLOCK.unpack_from(b)[5:7] for b in keep] != [(n, len(keep)) for n in range(len(keep))]:
         sys.exit("%s isn't complete: get it again" % source)
+    start = b"".join(b[32:288] for b in keep[:16])       # its block for the boot ROM: 0x8000 is "on trial"
+    at = start.find(b"\xd3\xde\xff\xff\x42\x01")
+    if at < 0 or start[at + 7] & 0x80:
+        sys.exit("%s is for the slots (A2PICOMB_OTA): give a firmware without them" % source)
     with open(target, "wb") as f:
         for n, block in enumerate(keep):
             m0, m1, flags, addr, size, _, _, _ = BLOCK.unpack_from(block)
