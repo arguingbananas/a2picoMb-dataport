@@ -38,7 +38,8 @@ def main():
     ap.add_argument("--silent", action="store_true")
     ap.add_argument("--period", type=int, default=dm.PERIOD, help="cycles a sample: more is faster motion, less is clearer sound (default %(default)s)")
     ap.add_argument("--src-fps", type=float, help="of a folder or GIF (default: 59.9, every field a frame)")
-    ap.add_argument("--seconds", type=float, default=600.0)
+    ap.add_argument("--seconds", type=float, default=60.0,
+                    help="how much of the video at most (default %(default)g); a minute takes about 1 GB of the computer's memory")
     ap.add_argument("--dither", choices=("atkinson", "ordered", "threshold"), default="ordered")
     ap.add_argument("--loop", type=int, default=1)
     ap.add_argument("--record")
@@ -93,9 +94,9 @@ def main():
     s.finish(0x6000)
     start, res, told = time.monotonic(), None, False
     port.timeout = 0.2
-    # A slow network makes it pause, for as long as it likes; but once the card takes nothing more, it only has
-    # the 316 KB it holds left to play.
-    grace = 30 + min(secs, 316 * 1024 * secs / len(data))
+    # A slow network makes it pause, for as long as it likes; but once nothing more is taken from here, there is
+    # at most the whole of it left to play (a long still scene is few bytes, and fits in the card's buffer).
+    grace = 30 + secs
     while res is None and time.monotonic() - max(start, source.taken) < grace:
         if failed and not told:
             print("the stream failed: %s" % failed[0])
