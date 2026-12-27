@@ -1,6 +1,7 @@
 # Weekly PRs when a pinned GitHub Action or a test tool's Python package has a newer version (CI
 # runs on each PR). The a2pico library and Pico SDK pins (CMakeLists.txt, the workflows) and the
-# Ubuntu toolchain packages are watched by hand (CONTRIBUTING.md).
+# Ubuntu toolchain packages are updated by hand (CONTRIBUTING.md);
+# workflows/third-party.yml says when there is something newer of the first two, a2picoMb, Monocypher and actionlint.
 version: 2
 updates:
   - package-ecosystem: github-actions

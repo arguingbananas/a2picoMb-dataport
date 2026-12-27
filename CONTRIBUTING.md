@@ -31,7 +31,11 @@ questions and pull requests are welcome.
   [shunkita/a2picoMb](https://github.com/shunkita/a2picoMb) first and merged in from there.
 - **Pinned versions:** the a2pico library (`CMakeLists.txt`), the Pico SDK and the GitHub Actions
   (`.github/workflows/ci.yml`) are pinned to commits. Dependabot proposes action updates; the
-  library and SDK are updated by hand, with a hardware check.
+  library and SDK are updated by hand, with a hardware check. For what Dependabot can't see,
+  `.github/workflows/third-party.yml` opens an issue once a week if there is something newer.
+- **Monocypher** (`third_party/monocypher`) is a copy of a release, unchanged. CI checks it against `SHA256SUMS` there. To update it, check the
+  release's `.tar.gz` against the `.sha512` on monocypher.org, replace the files, write
+  `SHA256SUMS` anew (`sha256sum LICENCE.md monocypher*.[ch] > SHA256SUMS`), run the host tests, and try an update over Wi-Fi on the card.
 
 ## Branches, commits and merging
 

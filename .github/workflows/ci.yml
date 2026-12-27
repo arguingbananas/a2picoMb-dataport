@@ -21,6 +21,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
+      - name: The Monocypher copy is the release's, unchanged
+        run: cd third_party/monocypher && sha256sum -c SHA256SUMS
       - run: make -C tests/host
       - run: make -C tests/clips
       - name: Coverage of the host tests (no firmware file below its floor)

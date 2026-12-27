@@ -1,0 +1,63 @@
+# Once a week: is there something newer of what Dependabot can't see? If so, opens an issue, once for each version
+# (closing it is the way to say no). Covers Monocypher (copied into third_party/), the Pico SDK (with TinyUSB, lwIP,
+# the CYW43 driver and BTstack in it), the a2pico library, a2picoMb itself and actionlint. ayumi and the speech code
+# come with a2picoMb.
+# GitHub stops scheduled workflows after 60 days without a commit in the repository, and says so by e-mail; it can
+# be switched on again, or run by hand, in the Actions tab.
+name: Third-party updates
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  newer:
+    name: newer versions
+    if: github.repository == 'arguingbananas/a2picoMb-dataport'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare with what is out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          titles=$(gh issue list --state all --limit 1000 --json title --jq '.[].title')
+          failed=0
+          report() {      # TITLE LINK
+            if grep -qxF "$1" <<< "$titles"; then echo "  there is an issue about it already"; return; fi
+            gh issue create --title "$1" --body "$2
+
+          What to do: CONTRIBUTING.md, \"Pinned versions\". Close this if we don't want it: it isn't opened again for this version."
+          }
+          release() {     # NAME REPOSITORY VERSION-WE-HAVE
+            latest=$(gh api "repos/$2/releases/latest" --jq .tag_name) || latest=
+            latest=${latest#v}
+            echo "$1: we have '$3', the latest release is '$latest'"
+            for v in "$3" "$latest"; do
+              if ! [[ "$v" =~ ^[0-9]+([.-][0-9]+)+$ ]]; then echo "  not a version: '$v'"; failed=1; return; fi
+            done
+            if [ "$3" != "$latest" ]; then report "$1 $latest is out (we have $3)" "https://github.com/$2/releases"; fi
+          }
+          release Monocypher LoupVaillant/Monocypher "$(sed -n '1s/^\/\/ Monocypher version //p' third_party/monocypher/monocypher.c)"
+          release "Pico SDK" raspberrypi/pico-sdk "$(sed -n 's/^ *- name: Pico SDK //p' .github/workflows/release.yml)"
+          release a2picoMb shunkita/a2picoMb "$(sed -n 's/^set(VERSION "\([^"]*\)".*/\1/p' CMakeLists.txt)"
+          release actionlint rhysd/actionlint "$(sed -n 's/^ *- name: actionlint \([0-9.]*\) .*/\1/p' .github/workflows/ci.yml)"
+          # a2pico has no releases: commits since our pin that change more than its README
+          pin=$(sed -n 's/^ *GIT_TAG \([0-9a-f]\{40\}\).*/\1/p' CMakeLists.txt)
+          theirs=$(gh api "repos/arguingbananas/a2pico/compare/$pin...oliverschmidt:a2pico:main" \
+            --jq 'if any(.files[]; .filename != "README.md") then .commits[-1].sha[:7] else "nothing" end') || theirs=
+          echo "a2pico: we have ${pin:0:7}, new there: '$theirs'"
+          if [ -z "$theirs" ]; then failed=1
+          elif [ "$theirs" != nothing ]; then
+            report "a2pico has changes we don't have, up to $theirs" "https://github.com/oliverschmidt/a2pico/commits/main"
+          fi
+          exit $failed
