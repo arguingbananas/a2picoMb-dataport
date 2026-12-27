@@ -106,7 +106,8 @@ python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase t
   picture takes as long as its changes do: 58 a second for simple animation, 23 for a zoom of the whole
   screen (60 and 41 with `--silent`), with 4,906 samples a second as in `dpav`. The computer lays out every
   operation of the 6502 in time (`dpmotionlib.py`), so samples come evenly and nothing tears (on a 60 Hz
-  machine). `--period 164` gives clearer sound and slower motion. Every operation in the stream is
+  machine). `--period 164` gives clearer sound and slower motion. It plays the first minute
+  unless `--seconds` says more (about 1 GB of the computer's memory a minute). Every operation in the stream is
   checked before it is used, so a bad stream can stop the player but not write anywhere else.
 - **`stream`** feeds any file to `$C0nE` for a player of your own; with `-` it passes on what another program
   writes, as it comes, until that program ends (`camera-program | dpwifi.py stream --host NAME -`). The card keeps up to 316 KB ahead and
