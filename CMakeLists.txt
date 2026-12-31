@@ -218,6 +218,7 @@ function(a2picomb_configure_target tgt backend enable_mock)
                 target_include_directories(${tgt} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/infra/net)
                 target_sources(${tgt} PRIVATE
                         dataport/dp_net.c
+                        infra/net/card_flash.c
                         infra/net/wifi.c
                         infra/net/wifi_config.c
                         )

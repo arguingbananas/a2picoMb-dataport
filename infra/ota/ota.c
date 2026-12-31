@@ -10,13 +10,12 @@
 #include <boot/picobin.h>
 #include <boot/picoboot_constants.h>
 #include <hardware/flash.h>
-#include <hardware/structs/io_bank0.h>
 #include <hardware/structs/powman.h>
 #include <hardware/structs/watchdog.h>
-#include <hardware/sync.h>
 #include <pico/bootrom.h>
 #include <pico/stdlib.h>
 
+#include "card_flash.h"
 #include "dataport.h"
 #include "mb_core.h"
 #include "ota.h"
@@ -24,7 +23,6 @@
 #include "ota_update.h"
 #include "wifi.h"
 
-#define GPIO_RESET 27              // the slot's /RESET (a2pico2.pio), which Core 1 has an interrupt on
 #define KEEP_MS 5000u               // the main loop has gone round this long: good enough to keep
 #define TRIAL_MS 60000u              // and this long at most, to get back on the network
 #define QUIET_MS 3000u              // the Apple II has left the card alone this long: free for an update
@@ -89,27 +87,6 @@ static void watch_apple(void) {
     }
 }
 
-// Core 1's /RESET handler starts in flash. While that can't be read, a Ctrl-Reset waits: its edges stay latched.
-#define RESET_FALL (GPIO_IRQ_EDGE_FALL << 4 * (GPIO_RESET % 8))
-static io_rw_32 *reset_irq(void) { return &io_bank0_hw->proc1_irq_ctrl.inte[GPIO_RESET / 8]; }
-
-static uint32_t reset_irq_off(void) {
-    uint32_t edges = *reset_irq();
-    *reset_irq() = 0;
-    busy_wait_us(1000);             // Core 1 may just have entered it: it takes far less than this
-    return edges;
-}
-
-// The falling edge first, until Core 1 has dealt with it. Given both at once (a short reset), a2pico's
-// handler only stops the bus, and doesn't start it again.
-static void reset_irq_back(uint32_t edges) {
-    *reset_irq() = edges & ~(GPIO_IRQ_EDGE_RISE << 4 * (GPIO_RESET % 8));
-    for (uint32_t start = time_us_32(); (io_bank0_hw->intr[GPIO_RESET / 8] & RESET_FALL & edges) && time_us_32() - start < 1000; ) {
-        tight_loop_contents();
-    }
-    *reset_irq() = edges;
-}
-
 void ota_task(void) {
     if (state == UNKNOWN) {
         find_slots();
@@ -120,9 +97,9 @@ void ota_task(void) {
         && (!by_network || wifi_joined())) {
         watchdog_hw->load = 0xFFFFFF;
         // Core 1 may go on (PICO_FLASH_ASSUME_CORE1_SAFE): all it runs is in RAM but for that handler
-        uint32_t edges = reset_irq_off();
+        uint32_t edges = card_flash_hold_reset();
         error = rom_explicit_buy(ota_buffer, sizeof ota_buffer);
-        reset_irq_back(edges);
+        card_flash_release_reset(edges);
         state = error ? FAILED : KEPT;
     }
     // The boot ROM's trial is a watchdog of 16.7 s. A main loop that goes round may have longer, up to
@@ -184,18 +161,11 @@ bool ota_may_write(void) {
     return true;
 }
 
-// Up to 50 ms or so with Core 0's interrupts off. Core 1 goes on serving the bus from RAM.
 void ota_flash_write(uint32_t offset, const uint8_t *sector) {
     if (offset >= other_size) {
         return;
     }
-    uint32_t irq = save_and_disable_interrupts(), edges = reset_irq_off();
-    flash_range_erase(other_base + offset, FLASH_SECTOR_SIZE);
-    if (sector) {
-        flash_range_program(other_base + offset, sector, FLASH_SECTOR_SIZE);
-    }
-    reset_irq_back(edges);
-    restore_interrupts(irq);
+    card_flash_write(other_base + offset, sector, FLASH_SECTOR_SIZE);
 }
 
 const uint8_t *ota_flash_read(uint32_t offset) {

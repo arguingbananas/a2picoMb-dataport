@@ -26,6 +26,7 @@
 #include <pico/time.h>
 #include <pico/unique_id.h>
 
+#include "card_flash.h"
 #include "dp_net.h"
 #include "wifi_config.h"
 
@@ -153,20 +154,13 @@ void wifi_run(void (*main_loop)(void)) {
 #endif
 static const uint8_t *flash_record(void) { return (const uint8_t *)(RECORD_BASE + WIFI_FLASH_OFFSET); }
 
-// About 50 ms with Core 0's interrupts off (a gap in the sound). Core 1 goes on serving the bus: all
-// it runs is in RAM. (Ctrl-Reset in those 50 ms is the exception: its interrupt starts in flash.)
 static bool flash_store(const wifi_network_t *n) {
     static uint8_t record[WIFI_RECORD];
     memset(record, 0xFF, sizeof record);
     if (n) {
         wifi_record_make(record, n);
     }
-    uint32_t irq = save_and_disable_interrupts();
-    flash_range_erase(WIFI_FLASH_OFFSET, FLASH_SECTOR_SIZE);
-    if (n) {
-        flash_range_program(WIFI_FLASH_OFFSET, record, sizeof record);
-    }
-    restore_interrupts(irq);
+    card_flash_write(WIFI_FLASH_OFFSET, n ? record : NULL, sizeof record);
     bool ok = memcmp(flash_record(), record, sizeof record) == 0;
     memset(record, 0, sizeof record);
     return ok;
