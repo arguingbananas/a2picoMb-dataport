@@ -45,11 +45,11 @@ jobs:
             echo
             cat changes.md
           } > notes.md
-      - name: Pico SDK 2.2.0
+      - name: Pico SDK 2.3.1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           repository: raspberrypi/pico-sdk
-          ref: a1438dff1d38bd9c65dbd693f0e5db4b9ae91779   # 2.2.0
+          ref: 079c6f39023649b154152db30f1d781e884879bc   # 2.3.1
           path: pico-sdk
           submodules: true
           persist-credentials: false

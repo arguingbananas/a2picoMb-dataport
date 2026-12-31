@@ -37,6 +37,9 @@ branch is supported.
   private key never goes near the card: keep it safe. If it gets out, send an update with a new key, or
   switch the network off (`dpwifi.py forget`). The firmware isn't secret, and this doesn't protect against
   someone at the card's USB or BOOTSEL.
+- **The Bluetooth build pairs without asking.** It connects to a speaker in pairing mode with nothing to confirm,
+  and accepts encryption keys down to 7 bytes, because some older speakers offer no more. It sends only the
+  card's sound, but someone in radio range could make the link easier to listen in on.
 - **The Apple II has no memory protection.** Programs running on it, players included, can do
   anything on it, and can make the card play any sound or clip. The `dpplayd` player checks the
   byte stream it reads and stops instead of writing outside the hi-res page if it gets out of step.

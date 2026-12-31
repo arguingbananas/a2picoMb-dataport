@@ -111,6 +111,7 @@ function(a2picomb_configure_target tgt backend enable_mock)
         target_sources(${tgt} PRIVATE infra/crash/crash.c)
         target_link_libraries(${tgt} PRIVATE hardware_watchdog hardware_exception)
         target_compile_definitions(${tgt} PRIVATE A2PICOMB_CRASH_REPORT=1 PICO_PANIC_FUNCTION=crash_panic
+                PICO_PANIC_FUNCTION_DOES_NOT_RETURN=1
                 A2PICOMB_CRASH_TEST=$<BOOL:${A2PICOMB_CRASH_TEST}>)
         if (A2PICOMB_WIFI)
             target_link_options(${tgt} PRIVATE LINKER:--wrap=cyw43_await_background_or_timeout_us

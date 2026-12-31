@@ -10,7 +10,7 @@ Maintained here, not upstream: see README.md and CONTRIBUTING.md.
 
 ## Environment
 
-- C11 for the RP2350 (Cortex-M33), Raspberry Pi Pico SDK 2.2.0 (`PICO_SDK_PATH`), CMake 3.13 or
+- C11 for the RP2350 (Cortex-M33), Raspberry Pi Pico SDK 2.3.1 (`PICO_SDK_PATH`), CMake 3.13 or
   newer, Arm GNU toolchain with newlib (CI: Ubuntu 24.04 packages). The a2pico library is fetched
   by CMake at the commit pinned in `CMakeLists.txt`.
 - Python 3.12 or newer for the test tools (`tests/timing`, `tests/hardware`; requirements files

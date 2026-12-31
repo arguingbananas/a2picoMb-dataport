@@ -165,7 +165,7 @@ Mockingboard and drops the clip on the card, and until it is back the Apple II c
 
 You need:
 
-- the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) **2.2.0**, cloned with its
+- the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) **2.3.1**, cloned with its
   submodules, and its path in `PICO_SDK_PATH` (or `-DPICO_SDK_FETCH_FROM_GIT=ON` to let CMake fetch
   it);
 - CMake 3.13 or newer, git, and the Arm GNU toolchain (`arm-none-eabi-gcc` with newlib; CI uses
@@ -173,7 +173,7 @@ You need:
 
 Then:
 
-    git clone -b 2.2.0 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git ~/pico-sdk
+    git clone -b 2.3.1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git ~/pico-sdk
     export PICO_SDK_PATH=~/pico-sdk
     cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DCMAKE_BUILD_TYPE=Release
     cmake --build build             # -> build/a2picoMb-USB-DEV-DP_<VERSION>.uf2
