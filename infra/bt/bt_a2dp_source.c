@@ -464,6 +464,11 @@ bool bt_a2dp_source_init(bt_a2dp_pcm_callback_t callback, bt_a2dp_begin_callback
     l2cap_init();
     sdp_init();
 
+    // A speaker has nothing to confirm a pairing on, so say yes to it (BTstack before 1.8.2 did by default)
+    gap_ssp_set_auto_accept(1);
+    // Some older speakers only offer a 7-byte key, BTstack's own minimum before 1.8.2 (now 16)
+    gap_set_required_encryption_key_size(7);
+
     // Initialize A2DP Source
     a2dp_source_init();
     a2dp_source_register_packet_handler(&a2dp_source_packet_handler);

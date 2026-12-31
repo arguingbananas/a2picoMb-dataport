@@ -61,10 +61,10 @@ void __attribute__((naked)) isr_hardfault(void) {           // either core
     __asm volatile(FRAME_TO_R1 "movs r0, %0\n b crash_from\n" :: "i"(K_FAULT));
 }
 
-// The SDK's panic() pushes its return address and calls this (PICO_PANIC_FUNCTION). It never returns
-// there, and what follows is often another assert: 2 less is within the call itself.
+// The SDK's panic() jumps here (PICO_PANIC_FUNCTION_DOES_NOT_RETURN), so LR is still its caller's. It never
+// returns there, and what follows is often another assert: 2 less is within the call itself.
 void __attribute__((naked, noreturn)) crash_panic(__unused const char *fmt, ...) {
-    __asm volatile("ldr r1, [sp]\n subs r1, #2\n mov r2, r1\n movs r0, %0\n b crash_note\n" :: "i"(K_PANIC));
+    __asm volatile("subs r1, lr, #2\n mov r2, r1\n movs r0, %0\n b crash_note\n" :: "i"(K_PANIC));
 }
 
 static __used void crash_tick(const uint32_t *frame) {

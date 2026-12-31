@@ -18,7 +18,7 @@ here first.**
 | a2pico library | [oliverschmidt/a2pico](https://github.com/oliverschmidt/a2pico), pinned in `CMakeLists.txt` | MIT |
 | ayumi (AY-3-8910 emulation) | [true-grue/ayumi](https://github.com/true-grue/ayumi), in `mb_core/` | MIT |
 | SSI-263 speech | [relmer/Casso](https://github.com/relmer/Casso), adapted in `mb_core/` | MIT |
-| Raspberry Pi Pico SDK 2.2.0 | [raspberrypi/pico-sdk](https://github.com/raspberrypi/pico-sdk) | BSD-3-Clause |
+| Raspberry Pi Pico SDK 2.3.1 | [raspberrypi/pico-sdk](https://github.com/raspberrypi/pico-sdk) | BSD-3-Clause |
 | TinyUSB (in the Pico SDK) | [hathach/tinyusb](https://github.com/hathach/tinyusb) | MIT |
 | printf (in the Pico SDK) | [mpaland/printf](https://github.com/mpaland/printf) | MIT |
 | newlib C library (the toolchain's) | [sourceware.org/newlib](https://sourceware.org/newlib/) | BSD-style; see below |
