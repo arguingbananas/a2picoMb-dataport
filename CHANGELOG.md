@@ -6,6 +6,9 @@ data port revision. a2picoMb's own changes are in its
 
 ## Unreleased
 
+- Fixed, in Wi-Fi builds only: Ctrl-Reset pressed just as the card saved or erased its Wi-Fi network (about 50 ms)
+  could stop the card until the power was switched off. It now waits until the card has finished.
+
 ## 2026-12-11-dp4
 
 In the firmware of this release: 225 MHz, and the radio recognised after a late start. Wi-Fi, updates over it and the
