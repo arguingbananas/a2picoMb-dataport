@@ -30,6 +30,7 @@ slot, with `n` the slot number (`$C0n0` meaning `$C080 + 16n`):
 | Address | Use |
 | --- | --- |
 | `$Cn10` | read: the ID `A2D3`. An access to `$Cn10-$Cn3F` claims `$C800` for the card; `$CFFF` releases it |
+| `$Cn14-$Cn3F` | read: what the firmware is and can do (below); zeros up to release dp4 |
 | `$C800-$CBFF` | read: the current 1 KB block of a decoded frame, while claimed |
 | `$C0n0` | write: next block (counted as an underrun if it isn't ready) |
 | `$C0n1` | write: restart the clip; then poll `$C0n2` |
@@ -46,6 +47,20 @@ slot, with `n` the slot number (`$C0n0` meaning `$C080 + 16n`):
 
 Only `$Cn10-$Cn3F` claims `$C800`, not every slot access, so Mockingboard music never puts the card
 on `$C800` over another card's ROM (such as the Super Serial Card's).
+
+After the ID, a program can read what the firmware is and can do. Later firmware may add bits and use the
+spare bytes:
+
+| Address | Use |
+| --- | --- |
+| `$Cn14` | 1: the list is there. 0: firmware up to 2026-12-11-dp4, where the rest reads 0 too |
+| `$Cn15` | what is built in: bit 0 Wi-Fi uploads and live streams, bit 1 firmware updates over Wi-Fi, bit 2 crash report |
+| `$Cn16/17` | the largest clip in KB, low/high |
+| `$Cn18/19` | the version that updates over Wi-Fi go by, low/high (0 without them) |
+| `$Cn20-$Cn3F` | the firmware's version in ASCII, with a 0 after it: the release, or `<VERSION>-dev` in a build of your own |
+
+These reads claim `$C800` as well, so read `$CFFF` when done. [`tools/dpinfo.s`](tools/dpinfo.s) finds the card's
+slot and shows all this on the Apple II; `tools/dpinfo.py` prints it on the computer.
 
 Clips are uploaded over the Apple II bus; the card checks each one's header and CRC-32 before using
 it. The players and clip tools are in [`tools/`](tools/README.md): `dpplay2` (video alone),

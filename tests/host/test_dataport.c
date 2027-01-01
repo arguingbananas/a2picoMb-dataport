@@ -182,8 +182,17 @@ static void test_id(void) {
     dp_id_access(0x12, true); uint8_t c = dp_test_bus;
     dp_id_access(0x13, true); uint8_t e = dp_test_bus;
     CHECK(a == 'A' && b == '2' && c == 'D' && e == '3' && dp_active, "$Cn10 reads A2D3 and claims the window");
-    dp_id_access(0x3F, true);
-    CHECK(dp_test_bus == 0, "the rest of $Cn10-$Cn3F reads zero");
+    uint8_t list[0x30];
+    for (uint32_t i = 0; i < sizeof list; i++) {
+        dp_id_access(0x10 + i, true);
+        list[i] = dp_test_bus;
+    }
+    CHECK(list[4] == 1 && list[5] == 0, "$Cn14: the list, and no features in a plain build");
+    CHECK((list[6] | list[7] << 8) * 1024 == DP_CLIP_MAX, "$Cn16: the largest clip, %d KB", list[6] | list[7] << 8);
+    int spare = 0;
+    for (int i = 8; i < 0x10; i++) spare |= list[i];
+    CHECK(spare == 0, "$Cn18: no update version, and zeros");
+    CHECK(strcmp((char *)list + 0x10, "1.2-test") == 0 && list[0x2F] == 0, "$Cn20: the version, with a 0 after it");
 }
 
 static void test_stream(void) {

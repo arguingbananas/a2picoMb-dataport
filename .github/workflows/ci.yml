@@ -40,6 +40,7 @@ jobs:
             mkdir "$dir/slot4" && cp "$dir"/*.bin "$dir/slot4"
             make -C "$dir" SLOT=5
             for bin in "$dir"/*.bin; do
+              [ "$bin" != tools/dpinfo.bin ] || continue      # finds the card's slot itself
               if cmp -s "$bin" "$dir/slot4/$(basename "$bin")"; then echo "$bin is the same for slots 4 and 5"; exit 1; fi
             done
           done

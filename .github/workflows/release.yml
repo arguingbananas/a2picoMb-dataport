@@ -63,10 +63,12 @@ jobs:
         env:
           PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
           CFLAGS: -Wall -Wextra -Wno-unused-parameter
+          TAG: ${{ github.ref_name }}
         run: |
-          cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DA2PICOMB_AUDIO_BACKEND=USB_DEVICE -DA2PICOMB_DATAPORT=ON -DA2PICOMB_RELEASE="$TAG" -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j "$(nproc)" 2>&1 | tee build.log
           test "${PIPESTATUS[0]}" -eq 0
+          grep -aqF "$TAG" build/a2picoMb-USB-DEV-DP_*.bin   # the version programs on the Apple II read
       - name: No new compiler warnings
         run: python3 tests/check_warnings.py build.log
       - name: Assemble the release files

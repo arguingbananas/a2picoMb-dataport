@@ -432,6 +432,7 @@ static void test_between_pieces(void) {
 }
 
 int main(void) {
+    CHECK(dp_info.features == DP_FEATURE_WIFI && !dp_info.update[0] && !dp_info.update[1], "$Cn15: Wi-Fi, no updates");
     test_between_pieces();
     test_upload();
     test_refused();

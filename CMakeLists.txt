@@ -34,6 +34,8 @@ if (NOT CMAKE_BUILD_TYPE)
 endif ()
 
 set(VERSION "2026-12-11" CACHE STRING "Firmware release date/version")
+# What programs on the Apple II read as the firmware's version ($Cn20); releases set it to their tag
+set(A2PICOMB_RELEASE "" CACHE STRING "The data port firmware's version, 31 characters at most; empty: <VERSION>-dev")
 
 # Audio sink backend selection: BTSTACK (default), USB_DEVICE, or ALL
 set(A2PICOMB_AUDIO_BACKEND "BTSTACK" CACHE STRING "Audio sink backend (BTSTACK, USB_DEVICE, ALL)")
@@ -208,7 +210,11 @@ function(a2picomb_configure_target tgt backend enable_mock)
         if (A2PICOMB_DATAPORT)
             target_include_directories(${tgt} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dataport)
             target_sources(${tgt} PRIVATE dataport/dataport.c dataport/clipdec.c)
-            target_compile_definitions(${tgt} PRIVATE A2PICOMB_DATAPORT=1)
+            set(release "${A2PICOMB_RELEASE}")
+            if (release STREQUAL "")
+                set(release "${VERSION}-dev")
+            endif ()
+            target_compile_definitions(${tgt} PRIVATE A2PICOMB_DATAPORT=1 "A2PICOMB_RELEASE=\"${release}\"")
             if (A2PICOMB_DMA_WINDOW)
                 pico_generate_pio_header(${tgt} ${CMAKE_CURRENT_SOURCE_DIR}/dataport/dp_window.pio)
                 target_sources(${tgt} PRIVATE dataport/dp_window.c)

@@ -3,7 +3,8 @@
  * clip and hands it to the 6502 a kilobyte at a time through its $C800 window.
  *
  * The Mockingboard keeps $Cn00-$CnFF. The data port uses the rest of the slot:
- *   $Cn10-$Cn3F  read: "A2D3" at $Cn10 (zeros after). Any access to this range claims $C800 for
+ *   $Cn10-$Cn3F  read: "A2D3" at $Cn10, then what this firmware is and can do (struct dp_info below;
+ *                zeros up to 2026-12-11-dp4). Any access to this range claims $C800 for
  *                the card; $CFFF releases it. (In the stand-alone data port any $CnXX access
  *                claimed it; here Mockingboard accesses must not, or music would put the card on
  *                $C800 while another card's ROM, such as the Super Serial Card's, is there.)
@@ -62,7 +63,22 @@ extern volatile bool dp_active;
 extern const uint8_t *dp_cur;
 extern uint32_t dp_underruns;
 extern uint8_t dp_len_snap[3];
-extern uint8_t dp_id[0x30];
+
+// $Cn10-$Cn3F. Programs look at list first: 0 means a firmware from before the rest of it. Later firmware
+// may use more feature bits and the spare bytes, and counts list up only if what is here changes its meaning.
+enum { DP_FEATURE_WIFI = 1,                 // uploads over Wi-Fi and live streams: $C0n7, states 6-8
+       DP_FEATURE_UPDATES = 2,              // signed firmware updates over Wi-Fi
+       DP_FEATURE_CRASH = 4 };              // crash report
+struct dp_info {
+    char id[4];                             // $Cn10 "A2D3"
+    uint8_t list;                           // $Cn14 1
+    uint8_t features;                       // $Cn15 DP_FEATURE_*: what is built in, not whether it is set up
+    uint8_t clip_kb[2];                     // $Cn16 the largest clip, in KB, low byte first
+    uint8_t update[2];                      // $Cn18 the version updates go by, low byte first; 0 without them
+    uint8_t spare[6];                       // $Cn1A 0
+    char version[32];                       // $Cn20 the firmware's version: ASCII, with a 0 after it
+};
+extern struct dp_info dp_info;
 
 void dp_task(void);                         // Core 0: call from the main loop
 
@@ -109,10 +125,10 @@ static __always_inline void dp_window_read(uint32_t addr) {
     }
 }
 
-// $Cn10-$Cn3F (offset = A0-A7): serve the ID, claim the window
+// $Cn10-$Cn3F (offset = A0-A7): serve the ID and the list, claim the window
 static __always_inline void dp_id_access(uint32_t offset, bool read) {
     if (read) {
-        a2pico_putdata(dp_id[(offset - 0x10) & 0x3F]);
+        a2pico_putdata(((const uint8_t *)&dp_info)[(offset - 0x10) & 0x3F]);
     } else {
         a2pico_getdata();
     }

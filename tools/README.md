@@ -11,6 +11,16 @@ You also need:
 - cc65, for the 6502 programs: `make -C tools SLOT=n` (5 by default);
 - for the simulators, py65; for recording, ffmpeg and a USB video grabber on `/dev/video0` (Linux).
 
+## What is in the slot
+
+```bash
+python3 PATH/tools/dpinfo.py --port /dev/ttyS0          # slot, firmware version, clip size, Wi-Fi or not
+python3 PATH/tools/dpinfo.py --port /dev/ttyS0 --show   # ... and on the Apple II's screen, until a key is pressed
+```
+
+It looks for the card in every slot. `dpinfo.bin` also runs without the computer: load it at `$6000` and
+`CALL 24576`. Simulator: `python3 tools/sim_dpinfo.py`.
+
 ## Playing a clip
 
 From an a2kit checkout, with `PATH` this repository's folder, the card in slot 5 and the receiver

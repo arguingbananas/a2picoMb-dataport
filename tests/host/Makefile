@@ -38,7 +38,7 @@ $(B)/test_mb_core_wifi: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
 
 # The data port, with stand-ins for the a2pico library and the Pico SDK headers it includes.
 $(B)/test_dataport: $(DP_SRC) $(wildcard $(ROOT)/dataport/*.h) $(wildcard dp_stubs/*.h dp_stubs/*/*.h)
-	$(CC) $(CFLAGS) -Idp_stubs -I$(ROOT)/dataport -DDP_TEST_HOOK=dp_test_hook -o $@ $(DP_SRC)
+	$(CC) $(CFLAGS) -Idp_stubs -I$(ROOT)/dataport -DDP_TEST_HOOK=dp_test_hook -DA2PICOMB_RELEASE='"1.2-test"' -o $@ $(DP_SRC)
 
 # The same data port built for Wi-Fi, with the network protocol
 $(B)/test_dp_net: $(DPNET_SRC) $(wildcard $(ROOT)/dataport/*.h) $(wildcard dp_stubs/*.h dp_stubs/*/*.h)
@@ -50,7 +50,7 @@ $(B)/test_wifi_config: test_wifi_config.c $(ROOT)/infra/net/wifi_config.c $(ROOT
 
 # A firmware over the network into the slot not in use
 $(B)/test_ota: test_ota.c $(filter-out test_dp_net.c,$(DPNET_SRC)) $(wildcard $(ROOT)/infra/ota/*) $(wildcard $(ROOT)/dataport/*.h)
-	$(CC) $(CFLAGS) -Idp_stubs -I$(ROOT)/dataport -I$(ROOT)/infra/ota -I$(ROOT)/third_party/monocypher -DA2PICOMB_WIFI=1 -DA2PICOMB_OTA=1 -DDP_TEST_HOOK=dp_test_hook -o $@ \
+	$(CC) $(CFLAGS) -Idp_stubs -I$(ROOT)/dataport -I$(ROOT)/infra/ota -I$(ROOT)/third_party/monocypher -DA2PICOMB_WIFI=1 -DA2PICOMB_OTA=1 -DPICO_CRT0_VERSION_MINOR=300 -DDP_TEST_HOOK=dp_test_hook -o $@ \
 		test_ota.c $(filter-out test_dp_net.c,$(DPNET_SRC)) $(ROOT)/infra/ota/ota_update.c $(ROOT)/third_party/monocypher/monocypher.c $(ROOT)/third_party/monocypher/monocypher-ed25519.c
 
 $(B)/test_replay: $(REPLAY_SRC) $(wildcard $(ROOT)/mb_core/include/*.h) replay_stubs/pico/stdlib.h
