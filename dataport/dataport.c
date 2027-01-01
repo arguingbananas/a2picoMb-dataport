@@ -47,7 +47,31 @@ const uint8_t *dp_cur = dp_ring[0];
 uint32_t dp_underruns;
 uint8_t dp_len_snap[3];
 // In RAM, like everything the bus path reads: a flash (XIP) cache miss would make the read late.
-uint8_t __not_in_flash("dp_id") dp_id[0x30] = { 'A', '2', 'D', '3' };
+#ifndef A2PICOMB_RELEASE
+#define A2PICOMB_RELEASE "unknown"          // CMakeLists.txt gives it
+#endif
+_Static_assert(sizeof(struct dp_info) == 0x30, "$Cn10-$Cn3F");
+_Static_assert(sizeof(A2PICOMB_RELEASE) <= sizeof(((struct dp_info *)0)->version), "A2PICOMB_RELEASE: 31 characters at most");
+struct dp_info __not_in_flash("dp_info") dp_info = {
+    .id = { 'A', '2', 'D', '3' },
+    .list = 1,
+    .features = 0
+#if A2PICOMB_WIFI
+        | DP_FEATURE_WIFI
+#endif
+#if A2PICOMB_OTA
+        | DP_FEATURE_UPDATES
+#endif
+#if A2PICOMB_CRASH_REPORT
+        | DP_FEATURE_CRASH
+#endif
+    ,
+    .clip_kb = { (DP_CLIP_MAX / 1024) & 0xFF, (DP_CLIP_MAX / 1024) >> 8 },
+#if A2PICOMB_OTA
+    .update = { PICO_CRT0_VERSION_MINOR & 0xFF, PICO_CRT0_VERSION_MINOR >> 8 },
+#endif
+    .version = A2PICOMB_RELEASE,
+};
 
 #if A2PICOMB_WIFI
 // Core 1: beginning and ending a network upload (dp_net_step()), as dp_begin() and dp_commit() do for

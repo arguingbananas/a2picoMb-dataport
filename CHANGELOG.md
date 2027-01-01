@@ -8,6 +8,8 @@ data port revision. a2picoMb's own changes are in its
 
 - Fixed, in Wi-Fi builds only: Ctrl-Reset pressed just as the card saved or erased its Wi-Fi network (about 50 ms)
   could stop the card until the power was switched off. It now waits until the card has finished.
+- New: programs on the Apple II can read the firmware's version, whether it has Wi-Fi, and the largest clip it takes
+  (`$Cn14-$Cn3F`, see the README). `tools/dpinfo` finds the card's slot and shows them.
 
 ## 2026-12-11-dp4
 
