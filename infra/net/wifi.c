@@ -4,7 +4,8 @@
  *
  * Anyone on the same network can send the card a clip: there is no password on port 6502. In a
  * build with update slots (A2PICOMB_OTA) they can also send it newer firmware signed with its key,
- * and restart it into that. The commands that change the network come over USB only.
+ * and restart it into that. The commands that change the network come over USB or from a
+ * program on the Apple II (dp_cmd.h), never over the network.
  * SPDX-License-Identifier: MIT
  */
 #if A2PICOMB_CRASH_REPORT
@@ -27,6 +28,7 @@
 #include <pico/unique_id.h>
 
 #include "card_flash.h"
+#include "dp_cmd.h"
 #include "dp_net.h"
 #include "wifi_config.h"
 
@@ -50,6 +52,11 @@ static int last_error;
 static char hostname[16];
 
 static uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
+
+static void wipe(void *p, size_t n) {       // a password: the compiler may leave out a memset() nobody reads after
+    memset(p, 0, n);
+    __asm__ volatile("" : : "r"(p) : "memory");
+}
 
 static void enter(int s) {
     state = s;
@@ -84,8 +91,17 @@ void wifi_usb_byte(uint8_t c) {
 const char *wifi_usb_line(void) { return line_waiting ? line_out : ""; }
 void wifi_usb_line_sent(void) { line_waiting = false; }
 
-// The network's name with anything but plain printable characters shown as '?': it goes to a terminal
 static uint32_t stack_used(void);
+
+static long signal_and_address(char ip[16]) {
+    int32_t r = 0;
+    strcpy(ip, "-");
+    if (state == W_UP) {
+        cyw43_wifi_get_rssi(&cyw43_state, &r);
+        ip4addr_ntoa_r(netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]), ip, 16);
+    }
+    return (long)r;
+}
 
 static void say_status(const char *what) {
     static const char *const names[] = { "off", "waiting to join", "joining", "connected" };
@@ -93,18 +109,9 @@ static void say_status(const char *what) {
     if (line_waiting) {
         return;
     }
-    for (int i = 0; i <= WIFI_SSID_MAX; i++) {
-        char c = net.ssid[i];
-        name[i] = c == 0 || (c >= 32 && c < 127) ? c : '?';
-    }
-    char ip[16] = "-";
-    long rssi = 0;
-    if (state == W_UP) {
-        int32_t r = 0;
-        cyw43_wifi_get_rssi(&cyw43_state, &r);
-        rssi = (long)r;
-        ip4addr_ntoa_r(netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]), ip, sizeof ip);
-    }
+    wifi_shown(name, net.ssid);
+    char ip[16];
+    long rssi = signal_and_address(ip);
     snprintf(line_out, sizeof line_out,
              "[WIFI] %s%s ip=%s host=%s.local port=%d rssi=%ld joins=%lu/%lu err=%d clients=%lu stack=%lu net=%s\r\n", what,
              !a2pico_radio() ? "no radio" : names[state], ip, hostname, WIFI_PORT, rssi, (unsigned long)joins,
@@ -162,7 +169,7 @@ static bool flash_store(const wifi_network_t *n) {
     }
     card_flash_write(WIFI_FLASH_OFFSET, n ? record : NULL, sizeof record);
     bool ok = memcmp(flash_record(), record, sizeof record) == 0;
-    memset(record, 0, sizeof record);
+    wipe(record, sizeof record);
     return ok;
 }
 
@@ -428,30 +435,103 @@ static void leave(void) {
     }
 }
 
+static bool use_network(const wifi_network_t *n) {      // NULL: none. Returns whether the flash took it
+    leave();
+    memset(&net, 0, sizeof net);
+    have_net = n != NULL;
+    if (n) {
+        net = *n;
+    }
+    attempts = joins = 0;
+    last_error = 0;
+    bool ok = flash_store(n);
+    enter(n ? W_WAIT : W_OFF);
+    since -= WIFI_RETRY_MS;                 // at once
+    return ok;
+}
+
+// ---- commands from the Apple II (dp_cmd.h) ----
+
+#define WIFI_SCAN_MS 10000                  // it takes about 3 s
+static wifi_heard_t __scratch_x("dp_cmd") heard;   // (see dp_cmd.c)
+static bool scanning;
+static uint32_t scan_ms;
+
+static int on_heard(void *env, const cyw43_ev_scan_result_t *r) {
+    (void)env;
+    if (scanning && r) {
+        wifi_heard_add(&heard, r->ssid, r->ssid_len, r->rssi, r->auth_mode != 0);
+    }
+    return 0;
+}
+
+static void slot_command(const char *line) {
+    _Static_assert(WIFI_HEARD_TEXT <= DP_CMD_ANSWER && WIFI_LINE_MAX <= DP_CMD_MAX, "room for the answers and commands");
+    wifi_network_t given;
+    wifi_cmd_t cmd = line ? wifi_parse_slot(line, &heard, &given) : WIFI_CMD_BAD;
+    if (cmd == WIFI_CMD_STATUS) {
+        // lines: 0 no radio, 1 no network, 2 waiting to join, 3 joining, 4 connected; attempts; the last one's error
+        // (-2 no such network, -3 wrong password); signal in dBm; address; this card's name; the network's
+        char ip[16], name[WIFI_SSID_MAX + 1];
+        long rssi = signal_and_address(ip);
+        wifi_shown(name, net.ssid);
+        snprintf(dp_cmd_text, sizeof dp_cmd_text, "%d\r%lu\r%d\r%ld\r%s\r%s.local\r%s\r", a2pico_radio() ? state + 1 : 0,
+                 (unsigned long)attempts, last_error, rssi, ip, hostname, name);
+        dp_cmd_finish(DP_CMD_OK, dp_cmd_text);
+    } else if (cmd == WIFI_CMD_BAD) {
+        dp_cmd_finish(DP_CMD_REFUSED, "bad command");
+    } else if (!a2pico_radio()) {
+        dp_cmd_finish(DP_CMD_REFUSED, "this card has no radio");
+    } else if (client && cmd == WIFI_CMD_SCAN) {     // (not the others: a computer mustn't be able to keep the card here)
+        dp_cmd_finish(DP_CMD_REFUSED, "a computer is using the card");
+    } else if (cmd == WIFI_CMD_SCAN) {
+        static cyw43_wifi_scan_options_t options;
+        if (state == W_JOINING) {
+            leave();
+            enter(W_WAIT);
+        }
+        heard.n = 0;
+        if (!radio_start() || cyw43_wifi_scan(&cyw43_state, &options, NULL, on_heard) != 0) {
+            dp_cmd_finish(DP_CMD_REFUSED, "the radio did not answer");
+        } else {
+            scanning = true;                // scan_task() gives the answer
+            scan_ms = now_ms();
+        }
+    } else {
+        bool ok = use_network(cmd == WIFI_CMD_SET ? &given : NULL);
+        dp_cmd_finish(ok ? DP_CMD_OK : DP_CMD_REFUSED, ok ? "" : "the card could not save it");
+    }
+    wipe(&given, sizeof given);
+}
+
+static void slot_task(void) {
+    const char *line;
+    if (scanning && (!cyw43_wifi_scan_active(&cyw43_state) || now_ms() - scan_ms > WIFI_SCAN_MS)) {
+        scanning = false;
+        wifi_heard_text(&heard, dp_cmd_text);
+        dp_cmd_finish(DP_CMD_OK, dp_cmd_text);
+    }
+    if (dp_cmd_take(&line)) {
+        scanning = false;
+        slot_command(line);
+    }
+}
+
+// ---- commands from the USB port ----
+
 static void command(void) {
     wifi_network_t given;
     wifi_cmd_t cmd = wifi_parse(line_in, &given);
-    memset(line_in, 0, sizeof line_in);     // don't leave the password about
+    wipe(line_in, sizeof line_in);          // don't leave the password about
     __dmb();
     line_ready = false;
     switch (cmd) {
     case WIFI_CMD_SET:
-        leave();
-        net = given;
-        have_net = true;
-        attempts = joins = 0;
-        last_error = 0;
-        bool saved = flash_store(&net);
-        enter(W_WAIT);
-        since -= WIFI_RETRY_MS;             // at once
+        bool saved = use_network(&given);
         say_status(saved ? "saved; " : "NOT SAVED (flash error); ");
         break;
     case WIFI_CMD_FORGET:
-        leave();
-        memset(&net, 0, sizeof net);
-        have_net = false;
-        bool erased = flash_store(NULL);
-        enter(W_OFF);
+        bool erased = use_network(NULL);
         say_status(erased ? "forgotten; " : "NOT ERASED (flash error); ");
         break;
     case WIFI_CMD_STATUS:
@@ -464,10 +544,11 @@ static void command(void) {
             line_waiting = true;
         }
         break;
+    case WIFI_CMD_SCAN:                     // (only from the Apple II)
     case WIFI_CMD_NONE:
         break;
     }
-    memset(&given, 0, sizeof given);
+    wipe(&given, sizeof given);
 }
 
 void wifi_init(void) {
@@ -498,6 +579,7 @@ void wifi_task(void) {
     if (line_ready) {
         command();
     }
+    slot_task();
     if (!a2pico_radio()) {
         return;
     }
@@ -510,7 +592,7 @@ void wifi_task(void) {
     case W_OFF:
         break;
     case W_WAIT:
-        if (now_ms() - since >= WIFI_RETRY_MS) {
+        if (!scanning && now_ms() - since >= WIFI_RETRY_MS) {
             join();
         }
         break;

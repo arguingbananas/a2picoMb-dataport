@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "wifi_config.h"
 
@@ -46,6 +47,44 @@ int main(void) {
             back = net;
         }
     }
+
+    /* from the Apple II: the networks it can hear, and picking one */
+    static wifi_heard_t heard;
+    char text[WIFI_HEARD_TEXT];
+#define HEAR(s, rssi, locked) wifi_heard_add(&heard, (const uint8_t *)(s), sizeof(s) - 1, rssi, locked)
+    wifi_heard_text(&heard, text);
+    CHECK(!text[0] && wifi_parse_slot("wifi pick 0 -", &heard, &net) == WIFI_CMD_BAD, "none");
+    HEAR("Home", -70, true); HEAR("Cafe", -50, false); HEAR("Home", -80, true); HEAR("", -10, true); HEAR("\0\0", -10, true);
+    HEAR("caf\xC3\xA9\r", -60, true); HEAR("Hom", -90, false);
+    wifi_heard_text(&heard, text);
+    CHECK(!strcmp(text, "-Cafe\r*caf???\r*Home\r-Hom\r"), "the strongest first, each once: '%s'", text);
+    HEAR("Home", -40, true);
+    wifi_heard_text(&heard, text);
+    CHECK(!strcmp(text, "*Home\r-Cafe\r*caf???\r-Hom\r"), "a stronger access point moves it up: '%s'", text);
+    CHECK(wifi_parse_slot("wifi pick 2 70617373776f7264", &heard, &net) == WIFI_CMD_SET && !strcmp(net.ssid, "caf\xC3\xA9\r")
+          && !strcmp(net.pass, "password"), "picked, with its real name");
+    CHECK(wifi_parse_slot("wifi pick 1 -", &heard, &net) == WIFI_CMD_SET && !strcmp(net.ssid, "Cafe") && !net.pass[0], "an open one");
+    static const char *const no[] = { "", "wifi", "hello", "wifi pick", "wifi pick ", "wifi pick 0", "wifi pick 0 ", "wifi pick 0 -",
+        "wifi pick 4 -", "wifi pick g -", "wifi pick 10 -", "wifi pick 0 616263", "wifi pick 0 70617373776f7264 ", "wifi scan ", "wifi set 41" };
+    for (unsigned i = 0; i < sizeof no / sizeof *no; i++) {
+        CHECK(wifi_parse_slot(no[i], &heard, &net) == WIFI_CMD_BAD, "refused from the Apple II: '%s'", no[i]);
+    }
+    CHECK(wifi_parse_slot("wifi scan", &heard, &net) == WIFI_CMD_SCAN && wifi_parse("wifi scan", &net) == WIFI_CMD_BAD
+          && wifi_parse("wifi pick 1 -", &net) == WIFI_CMD_BAD, "scan and pick: only from the Apple II");
+    CHECK(wifi_parse_slot("wifi set 41 -", &heard, &net) == WIFI_CMD_SET && wifi_parse_slot("wifi status", &heard, &net) == WIFI_CMD_STATUS
+          && wifi_parse_slot("wifi forget", &heard, &net) == WIFI_CMD_FORGET, "the others: both");
+    heard.n = 0;
+    for (int i = 0; i < 60; i++) {                              /* more than fit, in a mixed order, with 32-character names */
+        char name[40];
+        snprintf(name, sizeof name, "%032d", i * 7 % 30);
+        wifi_heard_add(&heard, (const uint8_t *)name, 32, -30 - i * 7 % 30 - (i >= 30), true);
+    }
+    int right = heard.n == WIFI_HEARD_MAX;
+    for (int i = 0; i < heard.n; i++) right &= atoi(heard.list[i].ssid) == i && heard.list[i].rssi == -30 - i;
+    wifi_heard_text(&heard, text);
+    CHECK(right && strlen(text) == WIFI_HEARD_TEXT - 1, "the 16 strongest of many, %d characters", (int)strlen(text));
+    HEAR("new", -31, false);
+    CHECK(heard.n == 16 && !strcmp(heard.list[2].ssid, "new") && atoi(heard.list[15].ssid) == 14, "a new one pushes the weakest out");
 
     uint8_t record[WIFI_RECORD];
     wifi_record_make(record, &back);

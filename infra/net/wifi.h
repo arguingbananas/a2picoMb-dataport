@@ -1,5 +1,5 @@
 /*
- * The data port over Wi-Fi (build option A2PICOMB_WIFI): joins the network set over USB and takes
+ * The data port over Wi-Fi (build option A2PICOMB_WIFI): joins the network set over USB or from the Apple II, and takes
  * clips and live data on TCP port 6502 (dataport/dp_net.h has the protocol). With no network set, or
  * on a card without the radio, the radio stays off.
  * SPDX-License-Identifier: MIT

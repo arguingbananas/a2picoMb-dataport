@@ -81,8 +81,19 @@ On a 1979 Apple II+ with an A2Pico2 Lite W in slot 5 (the gull clip, 319 frames,
 ## Wi-Fi
 
 With the `USB-DEV-DP-WIFI` firmware (experimental; the main README says how to build it and what to know
-about its security). `dpwifi.py` needs no Apple II and no a2kit; setting the network needs pyserial, which
-a2kit's environment has. Once, with the card's USB connected to the computer:
+about its security). Choose the network once, in one of two ways. **On the Apple II**, with `dpsetup`, which needs no USB
+cable:
+
+```bash
+python3 PATH/tools/dpsetup.py --port /dev/ttyS0      # then go on at the Apple II
+```
+
+It lists the networks the card hears; pick one and type its password. An Apple II+ has no small letters, so letters
+are small unless you press ESC first, and capitals show in inverse; ESC and a digit gives the characters its keyboard
+lacks. The password shows while you type and is wiped at RETURN. It never comes to the computer. Without a computer: load
+`dpsetup.bin` at `$6000` and `CALL 24576`. Simulator: `python3 tools/sim_dpsetup.py` (needs a C compiler).
+
+**Over the card's USB cable**, with `dpwifi.py`, which needs no Apple II and no a2kit, only pyserial for this step:
 
 ```bash
 python3 PATH/tools/dpwifi.py set --usb /dev/ttyACM0 "My network"      # asks for the password
@@ -126,7 +137,7 @@ python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase t
   once more: the last pages can arrive in between); 4, broken off. A last page that isn't full is filled up
   with zeros. The protocol is in `dataport/dp_net.h`.
 - **`sign`** and **`update`** put a new firmware on a card built for that: see "Updates over Wi-Fi" in the main README.
-- If it doesn't connect, `status --usb` shows `err`: -2 no such network, -3 wrong password. The card tries
+- If it doesn't connect, `dpsetup` says why, or `status --usb` shows `err`: -2 no such network, -3 wrong password. The card tries
   again by itself, and while it does, or is told a new network, the sound can stop for a moment.
 
 ## How `dpplay2` plays without tearing

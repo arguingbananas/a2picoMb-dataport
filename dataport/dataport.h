@@ -23,6 +23,7 @@
  *   $C0n7        read (Wi-Fi builds): 256-byte pages the stream can give now, up to 255. Always 255
  *                with a checked clip; in a live stream, read this many pages from $C0nE at most and
  *                look again. 0 in state 8: the end; 0 in state 4: broken off
+ *   $C0n8/9      read, $C0nC/D write (Wi-Fi builds): commands from the Apple II, see dp_cmd.h
  *   $C0nB/C/D    read: bytes received so far (24-bit, little-endian; $C0nB latches)
  *   $C0nE        read: the next byte of the checked clip's payload (a byte stream, wrapping at the
  *                end; meaningless while there is none), for players that decode on the Apple II
@@ -43,6 +44,9 @@
 #include <hardware/sync.h>
 #if A2PICOMB_DMA_WINDOW
 #include "dp_window.h"
+#endif
+#if A2PICOMB_WIFI
+#include "dp_cmd.h"
 #endif
 
 #define DP_BLOCK 1024                       // $C800-$CBFF: clear of $CFFF, which releases the window
@@ -68,7 +72,8 @@ extern uint8_t dp_len_snap[3];
 // may use more feature bits and the spare bytes, and counts list up only if what is here changes its meaning.
 enum { DP_FEATURE_WIFI = 1,                 // uploads over Wi-Fi and live streams: $C0n7, states 6-8
        DP_FEATURE_UPDATES = 2,              // signed firmware updates over Wi-Fi
-       DP_FEATURE_CRASH = 4 };              // crash report
+       DP_FEATURE_CRASH = 4,                // crash report
+       DP_FEATURE_COMMANDS = 8 };           // commands from the Apple II (dp_cmd.h): its Wi-Fi network
 struct dp_info {
     char id[4];                             // $Cn10 "A2D3"
     uint8_t list;                           // $Cn14 1
@@ -194,6 +199,7 @@ static __always_inline void dp_devsel_read(uint32_t reg) {
         case 0x6: a2pico_putdata((dp_underruns >> 8) & 0xFF); break;
 #if A2PICOMB_WIFI
         case 0x7: a2pico_putdata(dp_pages()); break;
+        case 0x8: case 0x9: a2pico_putdata(dp_cmd_read(reg)); break;
 #endif
         case 0xA: a2pico_putdata(dp_up_state); break;
         case 0xB:
@@ -237,6 +243,9 @@ static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
                 dp_commit();
             }
             break;
+#if A2PICOMB_WIFI
+        case 0xC: case 0xD: dp_cmd_write(reg, data); break;
+#endif
         case 0xF:
 #if A2PICOMB_WIFI
             if (dp_live) {                          // a live stream can't go back
