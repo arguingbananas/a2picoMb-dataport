@@ -108,6 +108,7 @@ python3 PATH/tools/dpwifi.py send --host a2pico-1234.local clip.a2pc   # then pl
 python3 PATH/tools/dplive_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.bin [more.bin ...]
 python3 PATH/tools/dpav_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.mp4      # with sound
 python3 PATH/tools/dpmotion_run.py --port /dev/ttyS0 --host a2pico-1234.local clip.mp4  # fast motion, with sound
+python3 PATH/tools/dpinput.py --port /dev/ttyS0 --host a2pico-1234.local        # steer a picture from the Apple II
 python3 PATH/tools/dpwifi.py status --host a2pico-1234.local           # or --usb /dev/ttyACM0
 python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase the network
 ```
@@ -118,6 +119,11 @@ python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase t
 - **`dplive.s`** shows raw hi-res pictures (`a2pc.py --raw`, `gif2clip.py --raw`) as they come in, 11.7 a
   second, for as long as the computer sends them (`--loop 0`: until you stop it). It flips without waiting for the vertical blank, so
   a moving edge can tear for one field.
+- **`dpinput.py`** sends pictures that the Apple II steers: a square to move with I J K M, the arrows or (`--joystick`) a joystick, and the keys
+  typed; ESC ends it. `dplive` passes the keys and the joystick to the card (`$C0n4`-`$C0n7`, `dataport/dp_input.h`), which sends them to
+  the computer along with how far the 6502 has read, so that each picture can be drawn just before it is needed: about 0.18 s from a key
+  to its picture. Its `Steer` class is for programs of your own. Only what a program writes to those addresses is sent, and only
+  to a computer that is sending it pictures.
 - **`dpav.s`** plays pictures with sound: `dpav_run.py` turns a video (and its sound, or a `--wav`) into one
   stream of 7.49 whole hi-res pictures and 6,239 samples a second. The 6502 copies the pictures and writes
   the samples to the Mockingboard's volume registers, each step timed to the cycle: a picture lasts
@@ -169,6 +175,7 @@ Both have the same header with a CRC-32; each script's opening comment has the d
   with nothing to show, which they must give up on).
 - `sim_dplive.py`, `sim_dpav.py` and `sim_dpmotion.py` (no arguments): `dplive`, `dpav` and `dpmotion` with fast, slow, late, short and broken
   streams; for the last two also every sample and the cycle it comes at.
+- `sim_dpinput.py` (no arguments; needs a C compiler): `dpinput.py` against the card's own protocol code.
 - On the Apple II: `dpplay2_run.py` checks underruns, vertical-blank give-ups and the last frame; with
   `--record` and `score_recording.py`, a USB video grabber scores every capture. `stream_probe.py
   CLIP.a2pd` reads the card's byte stream from the 6502 and compares it (slot 5 only).

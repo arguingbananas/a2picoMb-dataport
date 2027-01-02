@@ -67,11 +67,11 @@ def check(name, ok, got=""):
 for s in range(1, 8):
     slot, got, text, free = run({s: card()})
     check("a card in slot %d" % s, slot == s and got == card() and free and "SLOT          %d\n" % s in text, (slot, text))
-check("its screen", "FIRMWARE      2026-12-11-DP5\nCLIP STORE KB 320\nWI-FI         NO\nWI-FI SETUP   NO\nWI-FI UPDATES NO\nCRASH REPORT  NO" in text, text)
+check("its screen", "FIRMWARE      2026-12-11-DP5\nCLIP STORE KB 320\nWI-FI         NO\nWI-FI SETUP   NO\nKEYS TO WI-FI NO\nWI-FI UPDATES NO\nCRASH REPORT  NO" in text, text)
 check("... with no lower case", text == text.upper(), text)
-for features, want in ((1, "YES NO NO NO"), (3, "YES NO YES NO"), (13, "YES YES NO YES"), (0xF0, "NO NO NO NO")):
+for features, want in ((1, "YES NO NO NO NO"), (3, "YES NO NO YES NO"), (13, "YES YES NO NO YES"), (25, "YES YES YES NO NO"), (0xE0, "NO NO NO NO NO")):
     text = run({5: card(features)})[2]
-    lines = [line.split()[-1] for line in text.split("\n")[-4:]]
+    lines = [line.split()[-1] for line in text.split("\n")[-5:]]
     check("features %02X: %s" % (features, want), " ".join(lines) == want, text)
 for kb in (0, 7, 320, 65535):
     check("a store of %d KB" % kb, "KB %d\n" % kb in run({5: card(kb=kb)})[2])

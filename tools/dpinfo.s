@@ -94,6 +94,9 @@ show:   bit CLRROM                  ; let go of $C800
         ldx #t_setup - texts
         lda #8
         jsr feature
+        ldx #t_input - texts
+        lda #16
+        jsr feature
         ldx #t_upd - texts
         lda #2
         jsr feature
@@ -169,6 +172,7 @@ t_firm:  .byte $0D, "FIRMWARE      ", 0
 t_store: .byte $0D, "CLIP STORE KB ", 0
 t_wifi:  .byte $0D, "WI-FI         ", 0
 t_setup: .byte $0D, "WI-FI SETUP   ", 0
+t_input: .byte $0D, "KEYS TO WI-FI ", 0
 t_upd:   .byte $0D, "WI-FI UPDATES ", 0
 t_crash: .byte $0D, "CRASH REPORT  ", 0
 t_yes:   .byte "YES", 0

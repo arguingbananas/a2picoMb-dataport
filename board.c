@@ -98,6 +98,7 @@ static void __time_critical_func(handler)(bool asserted) {
     reset = true;
 #if A2PICOMB_WIFI
     dp_cmd_cancel();            // (wipes a half-typed password)
+    dp_input_reset();
 #endif
   }
 }

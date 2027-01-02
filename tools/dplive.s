@@ -4,6 +4,8 @@
 ; flip doesn't wait for the vertical blank, so a moving edge can tear for one field.
 ; Only for the Wi-Fi firmware (a2picoMb USB-DEV-DP-WIFI). Start it before or after the computer begins;
 ; any key stops it.
+; With FLAGS bit 7 the keys go to the computer instead (dpinput.py); only ESC stops it; with bit 6 the
+; joystick and its buttons go there too, once a picture (reading it takes 3 ms).
 ;   $C0n7 says how many 256-byte pages of the stream can be read now; $C0nA is 7 while the stream runs
 ;   and 8 when all of it has come in. The end: state 8 and then no pages left (in that order: the last
 ;   pages can arrive between the two reads). A stream that is broken off ends the same way in state 4.
@@ -18,15 +20,24 @@ DEVSEL = $C080 + SLOT * 16
 PAGES  = DEVSEL + $7
 STATE  = DEVSEL + $A
 STREAM = DEVSEL + $E
+KEYOUT = DEVSEL + $4                ; dataport/dp_input.h
+JOYOUT = DEVSEL + $5                ; and +1; the buttons, +2, pass it on
 KBD    = $C000
 STROBE = $C010
+BUTTON = $C061                      ; to $C063
+PADDLE = $C064                      ; and $C065: bit 7 until the time is up
+PTRIG  = $C070
 RES    = $6400
 have   = $06                        ; pages that can be read now
 dst    = $07                        ; high byte of the page being filled
 left   = $08                        ; pages left in this picture
 begun  = $09                        ; $FF once the stream has given something
+joy    = $FA                        ; and $FB
 
-        lda #0
+        jmp start
+FLAGS:  .byte 0                     ; $6003: see above
+
+start:  lda #0
         ldx #7
 @clr:   sta RES, x
         dex
@@ -42,11 +53,15 @@ begun  = $09                        ; $FF once the stream has given something
 frame:  sta dst
         lda #32
         sta left
-page:   lda have
+page:   lda KBD                     ; (every page, so that a key gets there soon)
+        bpl :+
+        jsr key
+        bcs stop1
+:       lda have
         bne copy
         jsr wait
         bcc copy
-        jmp stop
+stop1:  jmp stop
 copy:   dec have
         lda dst
         .repeat 8, i
@@ -75,14 +90,15 @@ shown:  inc RES                     ; a whole picture: show it
         bne @one
         sta $C055
         lda #$20
-        bne @key
+        bne @next
 @one:   sta $C054
         lda #$40
-@key:   bit KBD
-        bmi @stop
-        jmp frame
-@stop:  sta STROBE
-        lda #2
+@next:  bit FLAGS
+        bvc :+
+        pha
+        jsr stick
+        pla
+:       jmp frame
 
 stop:   sta RES + 2
         sta $C051                   ; text, page 1
@@ -101,8 +117,10 @@ wait:   lda PAGES
         bne poll
         inc RES + 4
 poll:   lda KBD
-        bmi key
-        ldx STATE
+        bpl :+
+        jsr key
+        bcs out
+:       ldx STATE
         lda PAGES
         bne got
         cpx #7                      ; running
@@ -119,10 +137,6 @@ ended:  bit begun
         lda #0
         sec
         rts
-key:    sta STROBE
-        lda #2
-        sec
-        rts
 got:    bit begun                   ; (of a stream broken off, the last pages come in state 4)
         bmi @live
         ldx STATE                   ; pages of a clip ($C0n7 is 255 then), not of a stream?
@@ -136,4 +150,57 @@ got:    bit begun                   ; (of a stream broken off, the last pages co
         lda #$FF
         sta begun
         clc
+        rts
+
+; A = a key: pass it on, or return with C set and A = 2 to stop
+key:    sta STROBE
+        bit FLAGS
+        bpl @quit
+        and #$7F
+        sta KEYOUT
+        cmp #$1B                    ; ESC: the computer gets it too, and knows
+        beq @quit
+        clc
+        rts
+@quit:  lda #2
+        sec
+out:    rts
+
+; The joystick, both directions in one go, in a fixed time (33 cycles a round): 0-85 rounds make 0-255
+stick:  lda #0
+        sta joy
+        sta joy + 1
+        ldx #96                     ; (3,168 cycles: the circuit has settled before the next time)
+        bit PTRIG
+@round: lda PADDLE                  ; 4
+        asl a                       ; 2
+        lda joy                     ; 3
+        adc #0                      ; 2
+        sta joy                     ; 3
+        lda PADDLE + 1              ; 4
+        asl a                       ; 2
+        lda joy + 1                 ; 3
+        adc #0                      ; 2
+        sta joy + 1                 ; 3
+        dex                         ; 2
+        bne @round                  ; 3
+        ldy #1
+@give:  lda joy, y
+        cmp #85
+        bcc :+
+        lda #85
+:       sta joy, y
+        asl a
+        adc joy, y                  ; (C is clear: 85 * 2 < 256)
+        sta JOYOUT, y
+        dey
+        bpl @give
+        ldx #2
+        lda #0
+@but:   ldy BUTTON, x
+        cpy #$80                    ; C = it is pressed
+        rol a
+        dex
+        bpl @but
+        sta JOYOUT + 2
         rts
