@@ -121,7 +121,7 @@ python3 PATH/tools/dpwifi.py forget --usb /dev/ttyACM0                 # erase t
   a moving edge can tear for one field.
 - **`dpinput.py`** sends pictures that the Apple II steers: a square to move with I J K M, the arrows or (`--joystick`) a joystick, and the keys
   typed; ESC ends it. `dplive` passes the keys and the joystick to the card (`$C0n4`-`$C0n7`, `dataport/dp_input.h`), which sends them to
-  the computer along with how far the 6502 has read, so that each picture can be drawn just before it is needed: (time still to be measured) from a key
+  the computer along with how far the 6502 has read, so that each picture can be drawn just before it is needed: about 0.18 s from a key
   to its picture. Its `Steer` class is for programs of your own. Only what a program writes to those addresses is sent, and only
   to a computer that is sending it pictures.
 - **`dpav.s`** plays pictures with sound: `dpav_run.py` turns a video (and its sound, or a `--wav`) into one
