@@ -57,7 +57,7 @@ struct dp_info __not_in_flash("dp_info") dp_info = {
     .list = 1,
     .features = 0
 #if A2PICOMB_WIFI
-        | DP_FEATURE_WIFI | DP_FEATURE_COMMANDS
+        | DP_FEATURE_WIFI | DP_FEATURE_COMMANDS | DP_FEATURE_INPUT
 #endif
 #if A2PICOMB_OTA
         | DP_FEATURE_UPDATES

@@ -313,6 +313,7 @@ static void server_task(void) {
     if (client && ended && !dpn_end(!pending)) {
         client_close();
     }
+    uint8_t event[DPN_EVENT];
     bool answer = dpn_reply(reply);         // (also finishes with a computer that has gone)
     if (!client) {
         return;
@@ -327,6 +328,12 @@ static void server_task(void) {
         bool taken = !client->unsent && !client->unacked;       // (if not, lwIP may still have to send it again)
         if (now_ms() - heard_ms > (taken ? WIFI_CLOSE_MS : WIFI_SILENCE_MS)) {
             client_close();
+        }
+    } else if (tcp_sndqueuelen(client) < 4 && tcp_sndbuf(client) >= DPN_EVENT && dpn_event(event)) {
+        // (few at a time: when the network is slow, the newest joystick is better than all of them)
+        if (tcp_write(client, event, sizeof event, TCP_WRITE_FLAG_COPY) == ERR_OK) {
+            dpn_event_sent();
+            tcp_output(client);             // (if this fails, lwIP tries again by itself)
         }
     } else if (dpn_wants_data() && !pending && now_ms() - heard_ms > WIFI_SILENCE_MS) {
         client_abort();

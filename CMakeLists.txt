@@ -226,6 +226,7 @@ function(a2picomb_configure_target tgt backend enable_mock)
                 target_sources(${tgt} PRIVATE
                         dataport/dp_net.c
                         dataport/dp_cmd.c
+                        dataport/dp_input.c
                         infra/net/card_flash.c
                         infra/net/wifi.c
                         infra/net/wifi_config.c

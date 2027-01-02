@@ -23,6 +23,7 @@
  *   $C0n7        read (Wi-Fi builds): 256-byte pages the stream can give now, up to 255. Always 255
  *                with a checked clip; in a live stream, read this many pages from $C0nE at most and
  *                look again. 0 in state 8: the end; 0 in state 4: broken off
+ *   $C0n4-7      write (Wi-Fi builds): keys and joystick for the computer, see dp_input.h
  *   $C0n8/9      read, $C0nC/D write (Wi-Fi builds): commands from the Apple II, see dp_cmd.h
  *   $C0nB/C/D    read: bytes received so far (24-bit, little-endian; $C0nB latches)
  *   $C0nE        read: the next byte of the checked clip's payload (a byte stream, wrapping at the
@@ -47,6 +48,7 @@
 #endif
 #if A2PICOMB_WIFI
 #include "dp_cmd.h"
+#include "dp_input.h"
 #endif
 
 #define DP_BLOCK 1024                       // $C800-$CBFF: clear of $CFFF, which releases the window
@@ -73,7 +75,8 @@ extern uint8_t dp_len_snap[3];
 enum { DP_FEATURE_WIFI = 1,                 // uploads over Wi-Fi and live streams: $C0n7, states 6-8
        DP_FEATURE_UPDATES = 2,              // signed firmware updates over Wi-Fi
        DP_FEATURE_CRASH = 4,                // crash report
-       DP_FEATURE_COMMANDS = 8 };           // commands from the Apple II (dp_cmd.h): its Wi-Fi network
+       DP_FEATURE_COMMANDS = 8,             // commands from the Apple II (dp_cmd.h): its Wi-Fi network
+       DP_FEATURE_INPUT = 16 };             // keys and joystick to the computer (dp_input.h)
 struct dp_info {
     char id[4];                             // $Cn10 "A2D3"
     uint8_t list;                           // $Cn14 1
@@ -245,6 +248,7 @@ static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
             break;
 #if A2PICOMB_WIFI
         case 0xC: case 0xD: dp_cmd_write(reg, data); break;
+        case 0x4: case 0x5: case 0x6: case 0x7: dp_input_write(reg, data); break;
 #endif
         case 0xF:
 #if A2PICOMB_WIFI

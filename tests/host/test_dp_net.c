@@ -11,6 +11,7 @@
 #include "clipdec.h"
 #include "dataport.h"
 #include "dp_net.h"
+#undef printf                               // (dp_stubs silences the firmware's, not the test's)
 
 uint32_t dp_test_bus;
 void dp_test_hook(int where) { (void)where; }
@@ -509,9 +510,113 @@ static void test_commands(void) {
     wr(0xD, DP_CMD_CANCEL); dp_cmd_take(&line);
 }
 
+/* Keys, joystick and progress going back to the computer */
+static uint8_t ev[DPN_EVENT];
+static bool event(void) { bool is = dpn_event(ev); if (is) dpn_event_sent(); return is; }
+static void begin_input(uint32_t length, uint32_t every) {
+    uint8_t head[DPN_HEADER];
+    request(head, 'L', length);
+    head[6] = DPN_INPUT;
+    le32(head + 12, every);
+    dpn_open();
+    CHECK(!dpn_event(ev), "nothing before the header");
+    send_bytes(head, 16, 16);
+    for (int i = 0; i < 20; i++) turn();
+}
+
+static void test_input(void) {
+    uint8_t head[DPN_HEADER];
+    for (int i = 0; i < 40; i++) wr(4, 'x');                       /* typed before: for nobody */
+    begin_input(0, 1024);
+    CHECK(event() && !memcmp(ev, "A2IN\1", 5) && ev[5] == 0 && ev[8] == 0 && ev[9] == 0 && get32(ev + 16) == 0, "the first at once, and empty");
+    CHECK(!event(), "then nothing");
+    wr(4, 'A'); dp_devsel_write(4, 0x1FF);
+    CHECK(dpn_event(ev) && dpn_event(ev) && ev[5] == 2, "offered until it is sent");
+    wr(4, 'C');                                                   /* (between the offer and the sending) */
+    dpn_event_sent();
+    CHECK(ev[10] == 'A' && ev[11] == 0xFF, "the keys, in order");
+    CHECK(event() && ev[5] == 1 && ev[10] == 'C' && !event(), "the third, once");
+    for (int i = 0; i < 35; i++) wr(4, i);
+    int got = 0, wrong = 0, n = 0, lost = 0;
+    while (event()) { lost = ev[9]; for (int i = 0; i < ev[5]; i++) wrong += ev[10 + i] != got++; n++; }
+    CHECK(got == DP_INPUT_KEYS && !wrong && n == 6 && lost == 3, "32 wait, 3 are lost and counted (%d, %d, %d)", got, n, lost);
+    wr(5, 10); wr(6, 200);
+    CHECK(!event(), "the joystick goes with its buttons");
+    wr(7, 0xFD);
+    CHECK(event() && ev[6] == 10 && ev[7] == 200 && ev[8] == 0x85, "the joystick");
+    wr(7, 5);
+    CHECK(!event(), "not again while it stays");
+    wr(5, 11); wr(7, 5); wr(5, 12); wr(7, 4);
+    CHECK(event() && ev[6] == 12 && ev[8] == 0x84 && !event(), "only the newest");
+    dp_input_reset();
+    CHECK(event() && ev[8] == 0 && ev[6] == 0, "gone after Ctrl-Reset");
+
+    wr(7, 1);                                                     /* an old one: see the next stream */
+    uint32_t sent = 0, seen = 0, told_at = 0, most = 0, bad = 0;  /* progress, round the ring and past its end */
+    uint8_t buf[1000];
+    while (sent < 3 * DP_LIVE_RING + 500) {
+        sent += dpn_data(buf, sizeof buf);
+        turn();
+        for (uint32_t p = rd(7); p && seen + 256 <= sent; p--) {
+            for (int i = 0; i < 256; i++) rd(0xE);
+            seen += 256;
+            if (event()) { bad += get32(ev + 16) != seen || ev[5]; told_at = seen; }
+            if (seen - told_at > most) most = seen - told_at;
+        }
+    }
+    CHECK(bad == 0 && most < 1024 && told_at > 3 * DP_LIVE_RING - 2000, "how far the 6502 is (%u wrong, %u late)", bad, most);
+    wr(4, 'z');
+    CHECK(dpn_end(true) && answer() && reply[5] == DPN_OK && get32(reply + 8) == sent, "the answer at the end");
+    CHECK(!event(), "and nothing after it");
+    dpn_close(); turn();
+
+    begin_input(50000, 0);                                         /* of a given length; no progress wanted */
+    CHECK(event() && ev[5] == 0 && ev[8] == 0, "the old key and joystick are gone");
+    wr(7, 1);
+    CHECK(event() && ev[8] == 0x81, "the same one given again is a new one");
+    send_bytes(clip, 9000, 1460);
+    for (int i = 0; i < 8192; i++) rd(0xE);
+    CHECK(!event(), "progress only if it is wanted");
+    wr(4, 'k');
+    CHECK(event() && ev[5] == 1 && get32(ev + 16) == 8192, "but it comes along");
+    wr(9, 1);                                                     /* the 6502 begins an upload */
+    wr(4, 'l');
+    CHECK(!event(), "not once the 6502 has taken over");
+    CHECK(answer() && reply[5] == DPN_TAKEN_OVER, "the computer hears of it without sending more");
+    dpn_close(); turn(); turn();
+
+    begin_input(0, 1024);                                          /* all read: said, whatever the count */
+    event();
+    send_bytes(clip, 1536, 1536);
+    for (int i = 0; i < 300; i++) rd(0xE);
+    CHECK(!event(), "300 bytes are too few to tell");
+    wr(4, 'k');
+    CHECK(event() && get32(ev + 16) == 300, "along with a key");
+    for (int i = 0; i < 1000; i++) rd(0xE);
+    CHECK(!event(), "1,000 more, too");
+    for (int i = 0; i < 236; i++) rd(0xE);
+    CHECK(event() && get32(ev + 16) == 1536 && !event(), "all read: told, once");
+    dpn_close(); turn(); turn();
+
+    live(5000, 1460, 4, 0);                                       /* a stream without the flag */
+    wr(4, 'q');
+    CHECK(!event(), "never unasked");
+    static const struct { char cmd; uint8_t flags, seven; uint32_t last; } no[] = { { 'U', 1, 0, 0 }, { 'S', 1, 0, 0 }, { 'L', 2, 0, 0 },
+        { 'L', 3, 0, 0 }, { 'L', 1, 1, 0 }, { 'L', 0, 0, 1024 }, { 'U', 1, 0, 1024 } };
+    for (unsigned i = 0; i < sizeof no / sizeof *no; i++) {
+        request(head, no[i].cmd, no[i].cmd == 'S' ? 0 : 1000);
+        head[6] = no[i].flags; head[7] = no[i].seven; le32(head + 12, no[i].last);
+        dpn_open(); send_bytes(head, 16, 16);
+        CHECK((reply[5] == DPN_BAD_REQUEST || answer()) && reply[5] == DPN_BAD_REQUEST && !event(), "refused (%u)", i);
+        memset(reply, 0, sizeof reply);
+        dpn_close(); turn();
+    }
+    good_clip();
+}
+
 int main(void) {
     test_commands();
-    CHECK(dp_info.features == (DP_FEATURE_WIFI | DP_FEATURE_COMMANDS) && !dp_info.update[0] && !dp_info.update[1], "$Cn15: Wi-Fi, no updates");
+    CHECK(dp_info.features == (DP_FEATURE_WIFI | DP_FEATURE_COMMANDS | DP_FEATURE_INPUT) && !dp_info.update[0] && !dp_info.update[1], "$Cn15: Wi-Fi, no updates");
     test_between_pieces();
     test_upload();
     test_refused();
@@ -520,6 +625,7 @@ int main(void) {
     test_taken_over_at_the_end();
     test_live();
     test_endless();
+    test_input();
     printf("data port network host tests: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

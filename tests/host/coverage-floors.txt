@@ -6,6 +6,8 @@
    2  dataport/dataport.h
    0  dataport/dp_cmd.c
    0  dataport/dp_cmd.h
+   0  dataport/dp_input.c
+   0  dataport/dp_input.h
    0  dataport/dp_net.c
    0  infra/net/wifi_config.c
    4  infra/ota/ota_update.c

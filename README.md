@@ -41,6 +41,7 @@ slot, with `n` the slot number (`$C0n0` meaning `$C080 + 16n`):
 | `$C0n9` | write: 1 begins an upload, 2 commits it |
 | `$C0n8/9`, `$C0nC/D` | read and write (Wi-Fi builds): commands from the Apple II, such as its Wi-Fi setup; see `dataport/dp_cmd.h` |
 | `$C0nA` | read: upload status: 0 none, 1 receiving, 2 checking, 3 OK, 4 bad, 5 too big; Wi-Fi: 6 receiving, 7 live stream, 8 live stream, all received |
+| `$C0n4`-`$C0n7` | write (Wi-Fi builds): a key; the joystick's two directions; its buttons (`dataport/dp_input.h`) |
 | `$C0n7` | read (Wi-Fi builds): 256-byte pages that can be read from `$C0nE` now, up to 255 |
 | `$C0nB-D` | read: bytes received, low byte first (`$C0nB` latches) |
 | `$C0nE` | read: the next byte of the clip's payload, for players that decode on the Apple II |
@@ -55,7 +56,7 @@ spare bytes:
 | Address | Use |
 | --- | --- |
 | `$Cn14` | 1: the list is there. 0: firmware up to 2026-12-11-dp4, where the rest reads 0 too |
-| `$Cn15` | what is built in: bit 0 Wi-Fi uploads and live streams, bit 1 firmware updates over Wi-Fi, bit 2 crash report, bit 3 commands from the Apple II (Wi-Fi setup) |
+| `$Cn15` | what is built in: bit 0 Wi-Fi uploads and live streams, bit 1 firmware updates over Wi-Fi, bit 2 crash report, bit 3 commands from the Apple II (Wi-Fi setup), bit 4 keys and joystick for the computer |
 | `$Cn16/17` | the largest clip in KB, low/high |
 | `$Cn18/19` | the version that updates over Wi-Fi go by, low/high (0 without them) |
 | `$Cn20-$Cn3F` | the firmware's version in ASCII, with a 0 after it: the release, or `<VERSION>-dev` in a build of your own |
@@ -106,6 +107,8 @@ the card's USB cable, and sends clips and streams;
   can't change its settings. Use it on a network you trust.
 - **Any program on the Apple II can change or erase the card's network**, as `dpsetup` does. None can read the
   password back.
+- **Keys and joystick**: a program on the Apple II can send them to the computer that is sending it live pictures (`tools/dpinput.py`).
+  They go over the network unencrypted, like the pictures. Nothing else that is typed there is sent; `dpsetup` sends none.
 - **The Wi-Fi password is stored in the card's flash, not encrypted.** `dpsetup` or `dpwifi.py forget` erases it;
   putting other firmware on the card doesn't.
 - 2.4 GHz networks with a WPA2 or WPA3 password, or open ones. No network is set at first, and the radio

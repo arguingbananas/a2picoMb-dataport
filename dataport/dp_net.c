@@ -19,6 +19,12 @@ static uint8_t head[DPN_HEADER];
 static uint32_t got, length, result;        // bytes of the header or the data so far
 static bool live, abort_due;
 static bool endless;                        // live, until the computer says it was all
+static bool input;                          // the computer wants keys, joystick and progress
+static bool told;                           // it has had the first of them
+static uint32_t every, stream_bytes;        // progress: how often; bytes put in the live ring
+static uint32_t told_joy, told_lost, told_read, first_lost, event_keys;
+static uint32_t old_joy;                    // the joystick as the stream began: an earlier program's
+static bool joy_new;                        // it has been given since
 static bool asked;                          // the request this step makes is with Core 1
 
 static uint32_t le32(const uint8_t *p) {
@@ -46,6 +52,7 @@ void dpn_open(void) {
     got = 0;
     live = false;
     endless = false;
+    input = false;
     asked = false;
 }
 
@@ -78,7 +85,9 @@ bool dpn_end(bool all) {
 }
 
 static void header_done(void) {
-    uint32_t spare = head[6] | head[7] | le32(head + 12);
+    input = head[5] == 'L' && head[6] == DPN_INPUT;
+    every = input ? le32(head + 12) : 0;
+    uint32_t spare = (input ? 0 : head[6] | le32(head + 12)) | head[7];
     length = le32(head + 8);
     got = 0;
     if (memcmp(head, "A2DN", 4) != 0 || head[4] != 1 || spare != 0) {
@@ -119,6 +128,7 @@ static uint32_t live_room(void) {
 }
 
 static void live_put(const uint8_t *data, uint32_t n) {
+    stream_bytes += n;
     uint32_t wr = dp_live_wr, first = DP_LIVE_RING - wr;
     if (first > n) {
         first = n;
@@ -183,6 +193,41 @@ uint32_t dpn_data(const uint8_t *data, uint32_t len) {
     return n;
 }
 
+bool dpn_event(uint8_t event[DPN_EVENT]) {
+    if (!input || step < S_DATA || step > S_CHECK || dp_net_req != DP_REQ_NONE || !ours()) {
+        return false;
+    }
+    uint32_t waiting = (dp_live_wr + DP_LIVE_RING - *(volatile uint32_t *)&dp_spos) % DP_LIVE_RING;
+    uint32_t read = stream_bytes - waiting, joy = dp_input_joy, lost = dp_input_lost - first_lost;
+    joy_new = joy_new || joy != old_joy;
+    joy = joy_new ? joy & (DP_INPUT_COUNT - 1) : 0;
+    memset(event, 0, DPN_EVENT);
+    event_keys = dp_input_peek(event + 10, 6);
+    // (and when nothing is left to read, or the computer could wait for the rest for ever)
+    bool progress = every && (read - told_read >= (every < 256 ? 256 : every) || (!waiting && read != told_read));
+    if (told && !event_keys && joy == told_joy && lost == told_lost && !progress) {
+        return false;
+    }
+    memcpy(event, "A2IN", 4);
+    event[4] = 1;
+    event[5] = (uint8_t)event_keys;
+    event[6] = (uint8_t)joy;
+    event[7] = (uint8_t)(joy >> 8);
+    event[8] = (uint8_t)((joy >> 16 & 7) | (joy & DP_INPUT_JOYSTICK ? 0x80 : 0));
+    event[9] = (uint8_t)lost;
+    put32(event + 16, read);
+    told_joy = joy;
+    told_lost = lost;
+    told_read = read;
+    told = false;                           // until dpn_event_sent()
+    return true;
+}
+
+void dpn_event_sent(void) {
+    dp_input_drop(event_keys);
+    told = true;
+}
+
 // Give Core 1 a request once it has done the last one
 static bool ask(uint32_t req) {
     if (dp_net_req != DP_REQ_NONE) {
@@ -212,6 +257,17 @@ bool dpn_reply(uint8_t reply[DPN_HEADER]) {
         } else {
             asked = false;
             step = S_DATA;
+            stream_bytes = 0;
+            dp_input_flush();
+            first_lost = dp_input_lost;
+            old_joy = dp_input_joy;
+            joy_new = false;
+            told = false;
+        }
+        return false;
+    case S_DATA:
+        if (input && !ours()) {             // (said at once: the computer may be waiting to send more)
+            finish(DPN_TAKEN_OVER);
         }
         return false;
     case S_PAD:
