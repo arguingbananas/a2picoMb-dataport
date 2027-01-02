@@ -18,11 +18,12 @@ REPLAY_FLAGS := -ffp-contract=off
 
 # Where the test programs go (the coverage gate builds its own set elsewhere)
 B := .
-TESTS := test_mb_core test_mb_core_wifi test_dataport test_dp_net test_wifi_config test_ota test_replay
+TESTS := test_mb_core test_mb_core_wifi test_mb_core_clear test_dataport test_dp_net test_wifi_config test_ota test_replay
 
 test: $(addprefix $(B)/,$(TESTS))
 	$(B)/test_mb_core
 	$(B)/test_mb_core_wifi
+	$(B)/test_mb_core_clear
 	$(B)/test_dataport
 	$(B)/test_dp_net
 	$(B)/test_wifi_config
@@ -35,6 +36,10 @@ $(B)/test_mb_core: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
 # The same tests on the Wi-Fi build's Core 1 steps (mb_core_timeout_irq)
 $(B)/test_mb_core_wifi: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
 	$(CC) $(CFLAGS) -DA2PICOMB_WIFI=1 -I$(ROOT)/mb_core/include -I$(ROOT)/mb_core/src -o $@ $(SRC) -lm
+
+# And with the clearer speech (A2PICOMB_CLEAR_SPEECH)
+$(B)/test_mb_core_clear: $(SRC) stubs.h $(wildcard $(ROOT)/mb_core/include/*.h)
+	$(CC) $(CFLAGS) -DA2PICOMB_CLEAR_SPEECH=1 -I$(ROOT)/mb_core/include -I$(ROOT)/mb_core/src -o $@ $(SRC) -lm
 
 # The data port, with stand-ins for the a2pico library and the Pico SDK headers it includes.
 $(B)/test_dataport: $(DP_SRC) $(wildcard $(ROOT)/dataport/*.h) $(wildcard dp_stubs/*.h dp_stubs/*/*.h)
