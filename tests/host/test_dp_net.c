@@ -11,6 +11,7 @@
 #include "clipdec.h"
 #include "dataport.h"
 #include "dp_net.h"
+#undef printf                               // (dp_stubs silences the firmware's, not the test's)
 
 uint32_t dp_test_bus;
 void dp_test_hook(int where) { (void)where; }
@@ -145,6 +146,18 @@ static void test_refused(void) {
     CHECK((send_bytes(head, DPN_HEADER, 16) || answer()) && reply[5] == DPN_OK && reply[6] == DP_UP_OK &&
           get32(reply + 8) == 3016 && get32(reply + 12) == 10, "status: the clip's");
     dpn_close();
+}
+
+static void test_menu_open(void) {
+    /* An upload over Wi-Fi while the Apple II loads a program from the card: what $C800 shows stays. */
+    dp_id_access(0x3F, true);
+    wr(0, 0);
+    const uint8_t *shown = dp_cur;
+    good_clip();
+    CHECK(shown == dp_programs + DP_BLOCK && dp_cur == shown && dp_active, "a clip over Wi-Fi leaves the programs in the window");
+    dp_id_access(0x10, true);
+    CHECK(dp_cur == dp_ring[0] && !dp_programs_shown, "the next claim shows the new clip");
+    dp_active = false;
 }
 
 static void test_computer_goes_away(void) {
@@ -511,10 +524,11 @@ static void test_commands(void) {
 
 int main(void) {
     test_commands();
-    CHECK(dp_info.features == (DP_FEATURE_WIFI | DP_FEATURE_COMMANDS) && !dp_info.update[0] && !dp_info.update[1], "$Cn15: Wi-Fi, no updates");
+    CHECK(dp_info.features == (DP_FEATURE_WIFI | DP_FEATURE_COMMANDS | DP_FEATURE_PROGRAMS) && !dp_info.update[0] && !dp_info.update[1], "$Cn15: Wi-Fi, no updates");
     test_between_pieces();
     test_upload();
     test_refused();
+    test_menu_open();
     test_computer_goes_away();
     test_6502_takes_over();
     test_taken_over_at_the_end();

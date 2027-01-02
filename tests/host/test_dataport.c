@@ -187,7 +187,7 @@ static void test_id(void) {
         dp_id_access(0x10 + i, true);
         list[i] = dp_test_bus;
     }
-    CHECK(list[4] == 1 && list[5] == 0, "$Cn14: the list, and no features in a plain build");
+    CHECK(list[4] == 1 && list[5] == DP_FEATURE_PROGRAMS, "$Cn14: the list, and only the programs in a plain build");
     CHECK((list[6] | list[7] << 8) * 1024 == DP_CLIP_MAX, "$Cn16: the largest clip, %d KB", list[6] | list[7] << 8);
     int spare = 0;
     for (int i = 8; i < 0x10; i++) spare |= list[i];
@@ -280,6 +280,43 @@ static void test_upload_rewinds(void) {
     CHECK(rd(2) == 1 && bad == 0, "...and serves the new clip's block 0 with no restart (%d bytes wrong)", bad);
 }
 
+// The card's own programs through $Cn3F: all of them, without a trace on the clip's place
+static uint8_t window(uint32_t a) { dp_test_bus = 0xEE; dp_window_read(a); return dp_test_bus; }
+static int differs(const uint8_t *want) {
+    int bad = 0;
+    for (uint32_t a = 0; a < DP_BLOCK; a++) bad += window(a) != want[a];
+    return bad;
+}
+static void test_programs(void) {
+    for (int k = 0; k < 20; k++) dp_task();
+    dp_id_access(0x10, true);
+    wr(0, 0); wr(0, 0);
+    uint32_t block = dp_rd, req = dp_ring_req, under = dp_underruns;
+    const uint8_t *clip = dp_ring[block % DP_RING_BLOCKS];
+    CHECK(block == 2 && differs(clip) == 0, "the clip's block 2 shows");
+    dp_id_access(0x3F, true);
+    CHECK(dp_test_bus == 0, "$Cn3F still reads 0");
+    int bad = 0;
+    for (uint32_t b = 0; b < DP_PROGRAM_BLOCKS; b++) {
+        bad += differs(dp_programs + b * DP_BLOCK);
+        wr(0, 0);
+    }
+    CHECK(bad == 0 && dp_programs[0] == 0xA2, "after $Cn3F all %d KB of the programs (%d wrong)", DP_PROGRAM_BLOCKS, bad);
+    CHECK(differs(dp_programs + (DP_PROGRAM_BLOCKS - 1) * DP_BLOCK) == 0, "$C0n0 stays on the last one");
+    wr(1, 0);
+    CHECK(differs(dp_programs) == 0, "$C0n1 goes back to the first");
+    CHECK(dp_rd == block && dp_ring_req == req && dp_underruns == under, "the clip's place hasn't moved");
+    dp_id_access(0x10, true);
+    CHECK(differs(clip) == 0, "a claim through $Cn10 shows the clip again, where it was");
+    dp_id_access(0x3F, false);
+    CHECK(differs(dp_programs) == 0, "a write to $Cn3F claims them too");
+    dp_begin();
+    CHECK(dp_programs_shown && differs(dp_programs) == 0, "they stay while an upload begins");
+    dp_up_state = DP_UP_NONE;
+    dp_id_access(0x11, true);
+    CHECK(!dp_programs_shown && differs(dp_ring[0]) == 0, "and then the new clip's first block shows");
+}
+
 // A new upload begun while Core 0 finishes checking the last one (a host retrying, say) must not
 // be lost: Core 0's result for the old upload must not overwrite the new one's "receiving".
 static void test_upload_race(int where) {
@@ -337,6 +374,7 @@ int main(void) {
     test_too_big();
     test_window();
     test_upload_rewinds();
+    test_programs();
     test_upload_race(1);                                      // just before Core 0 publishes its verdict
     test_upload_race(2);                                      // after its last look, before it stores it
     test_upload_race(3);                                      // as it starts checking (the header fails)

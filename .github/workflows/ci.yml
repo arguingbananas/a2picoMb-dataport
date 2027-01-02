@@ -31,10 +31,11 @@ jobs:
         run: |
           make -C tests/host clean
           make -C tests/host CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=all"
-      - name: The 6502 programs assemble, and for the slot asked for
+      - name: The 6502 programs assemble, and for the slot asked for; those on the card are up to date
         run: |
           sudo apt-get update
           sudo apt-get install -y cc65
+          python3 tools/make_programs.py --check
           for dir in tools tests/hardware; do
             make -C "$dir" SLOT=4
             mkdir "$dir/slot4" && cp "$dir"/*.bin "$dir/slot4"

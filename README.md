@@ -30,10 +30,11 @@ slot, with `n` the slot number (`$C0n0` meaning `$C080 + 16n`):
 | Address | Use |
 | --- | --- |
 | `$Cn10` | read: the ID `A2D3`. An access to `$Cn10-$Cn3F` claims `$C800` for the card; `$CFFF` releases it |
+| `$Cn3F` | any access: claims `$C800` for the programs on the card instead of the clip ("Starting from the card" below) |
 | `$Cn14-$Cn3F` | read: what the firmware is and can do (below); zeros up to release dp4 |
 | `$C800-$CBFF` | read: the current 1 KB block of a decoded frame, while claimed |
-| `$C0n0` | write: next block (counted as an underrun if it isn't ready) |
-| `$C0n1` | write: restart the clip; then poll `$C0n2` |
+| `$C0n0` | write: next block (counted as an underrun if it isn't ready); of the programs, if they are shown |
+| `$C0n1` | write: restart the clip; then poll `$C0n2`. If the programs are shown: back to their first block |
 | `$C0n2` | read: 1 when the current block is ready |
 | `$C0n3/4` | read: frames in the clip, low/high (0: none) |
 | `$C0n5/6` | read: underruns, low/high |
@@ -55,13 +56,28 @@ spare bytes:
 | Address | Use |
 | --- | --- |
 | `$Cn14` | 1: the list is there. 0: firmware up to 2026-12-11-dp4, where the rest reads 0 too |
-| `$Cn15` | what is built in: bit 0 Wi-Fi uploads and live streams, bit 1 firmware updates over Wi-Fi, bit 2 crash report, bit 3 commands from the Apple II (Wi-Fi setup) |
+| `$Cn15` | what is built in: bit 0 Wi-Fi uploads and live streams, bit 1 firmware updates over Wi-Fi, bit 2 crash report, bit 3 commands from the Apple II (Wi-Fi setup), bit 5 programs on the card |
 | `$Cn16/17` | the largest clip in KB, low/high |
 | `$Cn18/19` | the version that updates over Wi-Fi go by, low/high (0 without them) |
 | `$Cn20-$Cn3F` | the firmware's version in ASCII, with a 0 after it: the release, or `<VERSION>-dev` in a build of your own |
 
 These reads claim `$C800` as well, so read `$CFFF` when done. [`tools/dpinfo.s`](tools/dpinfo.s) finds the card's
 slot and shows all this on the Apple II; `tools/dpinfo.py` prints it on the computer.
+
+#### Starting from the card
+
+The card carries a few programs of its own, so it can be used with no disk, serial cable or computer. At the BASIC
+prompt, with the card in slot 5:
+
+    X=PEEK(53247): X=PEEK(50495): CALL 51200
+
+(For another slot, the second number is 49215 + 256 * the slot. In the Monitor: `CFFF`, `C53F`, `C800G`.) A menu comes up: play
+the clip on the card, Wi-Fi setup (in Wi-Fi builds), about this card, quit. Things to know:
+
+- **It uses memory from `$2000` to `$8FFF`**, and page 3: save the BASIC program you are working on first.
+- A clip plays once, without its music: the notes aren't in the clip. Ctrl-Reset stops it.
+- The clip has to be on the card already, over Wi-Fi or through the Apple II. It is gone when the power is switched off.
+- With an 80-column card, go back to 40 columns first.
 
 Clips are uploaded over the Apple II bus; the card checks each one's header and CRC-32 before using
 it. The players and clip tools are in [`tools/`](tools/README.md): `dpplay2` (video alone),
