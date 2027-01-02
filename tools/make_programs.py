@@ -16,7 +16,8 @@ BOOT = 0x150                                    # room for dpboot; then the dire
 DIRECTORY = 16
 # In the order of their numbers in dpmenu.s. The Wi-Fi ones last: other builds leave them out.
 PROGRAMS = (("dpmenu", "dpplay.cfg", False), ("dpplay2", "dpplay.cfg", False), ("dpplayd", "mv.cfg", False),
-            ("dpsetup", "dpsetup.cfg", True), ("dpinfo", "dpplay.cfg", False))
+            ("dpsetup", "dpsetup.cfg", True), ("dpinfo", "dpplay.cfg", False),
+            ("dpa2kit", "dpplay.cfg", False))
 
 
 def assemble(name, cfg, slot):
@@ -25,6 +26,7 @@ def assemble(name, cfg, slot):
         source = os.path.join(d, name + ".s")          # (a copy: cl65 leaves its .o next to it)
         shutil.copy(os.path.join(HERE, name + ".s"), source)
         subprocess.run(["cl65", "-t", "none", "-C", os.path.join(HERE, cfg), "--asm-define", "SLOT=%d" % slot,
+                        "--bin-include-dir", HERE,
                         "-o", out, source], check=True)
         return open(out, "rb").read()
 
