@@ -44,6 +44,14 @@ volatile uint32_t dp_net_req, dp_net_gen, dp_net_len, dp_live_wr;
 volatile bool dp_live, dp_net_live;
 #endif
 const uint8_t *dp_cur = dp_ring[0];
+volatile bool dp_programs_shown;
+// In RAM: the window is read by DMA, and flash can't be read while it is written. DP_BLOCK as for the ring.
+uint8_t __not_in_flash("dp_programs") dp_programs[DP_PROGRAM_BLOCKS * DP_BLOCK] __attribute__((aligned(DP_BLOCK))) = {
+    DP_PROGRAMS_BYTES
+#if A2PICOMB_WIFI
+    DP_PROGRAMS_WIFI_BYTES
+#endif
+};
 uint32_t dp_underruns;
 uint8_t dp_len_snap[3];
 // In RAM, like everything the bus path reads: a flash (XIP) cache miss would make the read late.
@@ -55,7 +63,7 @@ _Static_assert(sizeof(A2PICOMB_RELEASE) <= sizeof(((struct dp_info *)0)->version
 struct dp_info __not_in_flash("dp_info") dp_info = {
     .id = { 'A', '2', 'D', '3' },
     .list = 1,
-    .features = 0
+    .features = DP_FEATURE_PROGRAMS
 #if A2PICOMB_WIFI
         | DP_FEATURE_WIFI | DP_FEATURE_COMMANDS
 #endif
@@ -121,7 +129,9 @@ NET_PIECE(net_begin_3) {
 }
 NET_PIECE(net_begin_4) {
     if (net_ours()) {
-        dp_cur = dp_ring[0];
+        if (!dp_programs_shown) {
+            dp_cur = dp_ring[0];
+        }
         net_next(DP_REQ_BEGIN_5);
     }
 }

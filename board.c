@@ -72,6 +72,7 @@ static __always_inline uint32_t mb_getaddr(void) {
       a2pico_irq(irq_level);
 #if A2PICOMB_DATAPORT
       dp_active = false;
+      dp_programs_shown = false;
       dp_window_sync();
 #endif
       continue;
@@ -87,6 +88,7 @@ static void __time_critical_func(handler)(bool asserted) {
     mb_core_request_reset();   // Core 1 resets the Mockingboard between steps (mb_getaddr)
 #if A2PICOMB_DATAPORT
     dp_active = false;
+    dp_programs_shown = false;
 #endif
 #if A2PICOMB_DMA_WINDOW
     dpw_reset(true);
@@ -203,6 +205,7 @@ void __time_critical_func(board)(void) {
             dp_window_read(a);
           } else {
             dp_active = false;
+            dp_programs_shown = false;
             dp_window_sync();
           }
         } else {                          // $C0n0-$C0nF: the registers
@@ -214,6 +217,7 @@ void __time_critical_func(board)(void) {
           dp_devsel_write(a & 0xF, data);
         } else if (a == 0x0FFF) {
           dp_active = false;
+          dp_programs_shown = false;
         }
         dp_window_sync();                 // $C0n0, $C0n1 and $C0n9 move the window; $CFFF drops it
       }

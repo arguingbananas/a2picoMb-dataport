@@ -13,7 +13,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODE, WAIT, RES = 0x6000, 3, 0x6400
 FEATURES = ((1, "Wi-Fi uploads and live streams"), (2, "firmware updates over Wi-Fi"), (4, "crash report"),
-            (8, "Wi-Fi setup from the Apple II (dpsetup)"))
+            (8, "Wi-Fi setup from the Apple II (dpsetup)"), (32, "programs on the card, started with CALL 51200"))
 
 
 def describe(slot, card):

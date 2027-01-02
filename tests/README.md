@@ -379,7 +379,8 @@ These are a2picoMb-dataport's, not upstream a2picoMb's.
   looping; damaged, short and malformed clips refused without writing past the page), the `A2D3`
   ID, uploads (checked OK, damaged, too big), the `$C0nE` stream and its rewind, the `$C800`
   window serving every frame, underruns, and a new upload begun at the moments Core 0 publishes
-  its verdict on the last one (`DP_TEST_HOOK`), which must not be lost.
+  its verdict on the last one (`DP_TEST_HOOK`), which must not be lost. Also the programs on the card through `$Cn3F`, which
+  must leave the clip where it was; `tools/sim_dpmenu.py` runs the loader and the menu against the same code, in every slot.
 - **`tests/host/test_dp_net.c`, `test_wifi_config.c`** (run by `make -C tests/host`): the Wi-Fi build's
   protocol and data port side (uploads whole, in pieces, damaged and too big; a computer that goes away
   at any point; an upload by the 6502 at the same time; live streams with a fast and a slow reader,

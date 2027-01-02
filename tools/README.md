@@ -21,6 +21,13 @@ python3 PATH/tools/dpinfo.py --port /dev/ttyS0 --show   # ... and on the Apple I
 It looks for the card in every slot. `dpinfo.bin` also runs without the computer: load it at `$6000` and
 `CALL 24576`. Simulator: `python3 tools/sim_dpinfo.py`.
 
+## Programs on the card
+
+The firmware carries `dpmenu`, `dpplay2`, `dpplayd`, `dpinfo` and, in Wi-Fi builds, `dpsetup`; the main README says how to
+start them. `make_programs.py` assembles them and puts them into `dataport/dp_programs.h`. **Run it after changing one of
+them**, or `dpboot.s`, which loads them; CI checks that the header is up to date. They are packed for any slot: the
+places that depend on it are listed, and filled in as they are loaded. Simulator: `python3 tools/sim_dpmenu.py` (needs a C compiler).
+
 ## Playing a clip
 
 From an a2kit checkout, with `PATH` this repository's folder, the card in slot 5 and the receiver

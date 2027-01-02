@@ -8,6 +8,9 @@
  *                the card; $CFFF releases it. (In the stand-alone data port any $CnXX access
  *                claimed it; here Mockingboard accesses must not, or music would put the card on
  *                $C800 while another card's ROM, such as the Super Serial Card's, is there.)
+ *   $Cn3F        any access claims $C800 for the card's own Apple II programs instead of the clip (dp_programs.h,
+ *                tools/dpboot.s): $C0n0 then goes to their next KB and $C0n1 to the first, and the clip stays
+ *                where it is. Until $CFFF, a Ctrl-Reset, or a claim through another address
  *   $C800-$CBFF  read: the current 1 KB block (while claimed)
  *   $C0n0        write: next block (if ready; else counted as an underrun)
  *   $C0n1        write: restart the clip from block 0 (poll $C0n2 until ready)
@@ -42,6 +45,7 @@
 #include <stdint.h>
 #include <a2pico.h>
 #include <hardware/sync.h>
+#include "dp_programs.h"
 #if A2PICOMB_DMA_WINDOW
 #include "dp_window.h"
 #endif
@@ -64,7 +68,8 @@ extern volatile uint32_t dp_rd;
 extern volatile uint32_t dp_slen;           // stream length: the checked clip's payload, or 0 (Core 0 writes)
 extern uint32_t dp_spos;                    // stream position (Core 1)
 extern volatile bool dp_active;
-extern const uint8_t *dp_cur;
+extern const uint8_t *dp_cur;               // what $C800 shows: block dp_rd of the ring, or a KB of the programs
+extern volatile bool dp_programs_shown;     // the latter
 extern uint32_t dp_underruns;
 extern uint8_t dp_len_snap[3];
 
@@ -73,7 +78,8 @@ extern uint8_t dp_len_snap[3];
 enum { DP_FEATURE_WIFI = 1,                 // uploads over Wi-Fi and live streams: $C0n7, states 6-8
        DP_FEATURE_UPDATES = 2,              // signed firmware updates over Wi-Fi
        DP_FEATURE_CRASH = 4,                // crash report
-       DP_FEATURE_COMMANDS = 8 };           // commands from the Apple II (dp_cmd.h): its Wi-Fi network
+       DP_FEATURE_COMMANDS = 8,             // commands from the Apple II (dp_cmd.h): its Wi-Fi network
+       DP_FEATURE_PROGRAMS = 32 };          // Apple II programs on the card, started through $Cn3F
 struct dp_info {
     char id[4];                             // $Cn10 "A2D3"
     uint8_t list;                           // $Cn14 1
@@ -84,6 +90,14 @@ struct dp_info {
     char version[32];                       // $Cn20 the firmware's version: ASCII, with a 0 after it
 };
 extern struct dp_info dp_info;
+
+// The Apple II programs on the card, as $C800 shows them: whole KBs, so that it never shows what is next in RAM
+#if A2PICOMB_WIFI
+#define DP_PROGRAM_BLOCKS ((DP_PROGRAMS_BASE + DP_PROGRAMS_WIFI + DP_BLOCK - 1) / DP_BLOCK)
+#else
+#define DP_PROGRAM_BLOCKS ((DP_PROGRAMS_BASE + DP_BLOCK - 1) / DP_BLOCK)
+#endif
+extern uint8_t dp_programs[DP_PROGRAM_BLOCKS * DP_BLOCK];
 
 void dp_task(void);                         // Core 0: call from the main loop
 
@@ -137,6 +151,8 @@ static __always_inline void dp_id_access(uint32_t offset, bool read) {
     } else {
         a2pico_getdata();
     }
+    dp_programs_shown = offset == 0x3F;
+    dp_cur = offset == 0x3F ? dp_programs : dp_ring[dp_rd % DP_RING_BLOCKS];
     dp_active = true;
     dp_window_sync();
 }
@@ -152,7 +168,9 @@ static __always_inline void dp_begin(void) {
     dp_live = false;
 #endif
     dp_rd = 0;                              // the window starts at block 0 of the new clip
-    dp_cur = dp_ring[0];                    // (Core 0 refills the ring from 0 once checked)
+    if (!dp_programs_shown) {
+        dp_cur = dp_ring[0];                // (Core 0 refills the ring from 0 once checked)
+    }
     dp_up_len = 0;
     dp_up_state = DP_UP_RECEIVING;
 }
@@ -215,7 +233,11 @@ static __always_inline void dp_devsel_read(uint32_t reg) {
 static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
     switch (reg) {
         case 0x0:
-            if (dp_ring_ack == dp_ring_req && dp_rd + 1 < dp_ring_wr) {
+            if (dp_programs_shown) {
+                if (dp_cur < dp_programs + (DP_PROGRAM_BLOCKS - 1) * DP_BLOCK) {
+                    dp_cur += DP_BLOCK;
+                }
+            } else if (dp_ring_ack == dp_ring_req && dp_rd + 1 < dp_ring_wr) {
                 dp_rd++;
                 dp_cur = dp_ring[dp_rd % DP_RING_BLOCKS];
             } else {
@@ -223,6 +245,10 @@ static __always_inline void dp_devsel_write(uint32_t reg, uint32_t data) {
             }
             break;
         case 0x1:
+            if (dp_programs_shown) {
+                dp_cur = dp_programs;
+                break;
+            }
             dp_rd = 0;
             dp_cur = dp_ring[0];
             dp_ring_req++;

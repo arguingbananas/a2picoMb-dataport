@@ -271,6 +271,35 @@ def test_window(fw, ring):
     fw.cycle(0xCFFF, read=False)
     check(silent(fw), "so does a write to $CFFF")
 
+    test_programs(fw, ring)
+
+
+def test_programs(fw, ring):
+    """$C53F shows the card's own programs in place of the clip."""
+    base, n = fw.sym["dp_programs"]
+    programs = bytes(fw.uc.mem_read(base, n))
+    check(n % 1024 == 0 and base % 1024 == 0 and programs[:1] == b"\xD8", "the programs: %d whole KB" % (n // 1024))
+    claim(fw)
+    block = fw.get("dp_rd") % 64
+    fw.cycle(0xC53F)
+    ok = True
+    for kb in range(n // 1024):
+        ok &= shows(fw, programs, kb)
+        fw.cycle(0xC0D0, read=False)
+    check(ok, "after $C53F the window shows all of them, $C0D0 going on")
+    fw.cycle(0xC0D1, read=False)
+    check(shows(fw, programs, 0), "$C0D1 goes back to the first KB")
+    claim(fw)
+    check(shows(fw, ring, block), "$C510 shows the clip's block again")
+    fw.cycle(0xC53F)
+    fw.call("handler", 1)
+    fw.call("handler", 0)
+    fw.core1()
+    check(silent(fw) and not fw.get("dp_programs_shown"), "/RESET ends it")
+    fw.cycle(0xC53F)
+    fw.cycle(0xCFFF)
+    check(silent(fw) and not fw.get("dp_programs_shown"), "so does $CFFF")
+
 
 def test_reset(fw, ring):
     claim(fw)
@@ -290,7 +319,7 @@ def test_reset_anywhere(fw, ring):
     """A /RESET pulse too short for Core 1 to notice (both edges' handlers back to back), and its falling
     edge alone with the rising one after Core 1 has gone idle, before every instruction of each access
     that moves the window. Whenever it comes, the card must not answer $C800 afterwards."""
-    for name, addr, read, claimed in (("a claim", 0xC510, True, False), ("$C0D0", 0xC0D0, False, True),
+    for name, addr, read, claimed in (("a claim", 0xC510, True, False), ("a claim for the programs", 0xC53F, True, False), ("$C0D0", 0xC0D0, False, True),
                                       ("$C0D1", 0xC0D1, False, True), ("$CFFF", 0xCFFF, True, True)):
         for pulse in ("a short pulse", "a long one"):
             def interrupt():

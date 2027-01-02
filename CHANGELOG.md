@@ -12,6 +12,8 @@ data port revision. a2picoMb's own changes are in its
   (`$Cn14-$Cn3F`, see the README). `tools/dpinfo` finds the card's slot and shows them.
 - New, in Wi-Fi builds only: choose the card's Wi-Fi network on the Apple II itself, with no USB cable. `tools/dpsetup` lists
   the networks the card hears and takes the password from the Apple II's keyboard.
+- New: **start programs from the card itself**, with no disk, serial cable or computer: one line at the BASIC prompt brings up a
+  menu that plays the clip on the card, sets up Wi-Fi (in Wi-Fi builds) and shows what the card is. See the README.
 - Built with the Raspberry Pi Pico SDK 2.3.1 (was 2.2.0): fixes in its timers, and newer Wi-Fi and Bluetooth drivers.
 
 ## 2026-12-11-dp4
