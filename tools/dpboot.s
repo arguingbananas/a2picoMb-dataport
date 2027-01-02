@@ -14,6 +14,7 @@ from   = $06
 to     = $08
 
         .org $C800
+        cld                         ; (the Monitor's G sets the flags from $48)
         ldx #0
 :       lda stays_at, x
         sta stays, x

@@ -301,7 +301,7 @@ static void test_programs(void) {
         bad += differs(dp_programs + b * DP_BLOCK);
         wr(0, 0);
     }
-    CHECK(bad == 0 && dp_programs[0] == 0xA2, "after $Cn3F all %d KB of the programs (%d wrong)", DP_PROGRAM_BLOCKS, bad);
+    CHECK(bad == 0 && dp_programs[0] == 0xD8, "after $Cn3F all %d KB of the programs (%d wrong)", DP_PROGRAM_BLOCKS, bad);
     CHECK(differs(dp_programs + (DP_PROGRAM_BLOCKS - 1) * DP_BLOCK) == 0, "$C0n0 stays on the last one");
     wr(1, 0);
     CHECK(differs(dp_programs) == 0, "$C0n1 goes back to the first");

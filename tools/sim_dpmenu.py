@@ -51,7 +51,7 @@ def program(name, slot):
     return ASSEMBLED[name, slot]
 
 
-def run(keys, slot=5, wifi=True, clip=0, results=(), arrives=None, other=None):
+def run(keys, slot=5, wifi=True, clip=0, results=(), arrives=None, other=None, flags=0):
     """Start it, type 'keys'. results: {program: its RES+6}. arrives: frames of a clip that comes in while the first
     menu waits. other: a slot with another card whose ROM wants $C800. Returns the programs that ran, the screens, memory."""
     lib = LIBS[wifi]
@@ -113,6 +113,7 @@ def run(keys, slot=5, wifi=True, clip=0, results=(), arrives=None, other=None):
                                                             or 0x6000 <= x < 0x9000 or 0xC080 <= x < 0xC100 or x == 0xC010)],
                            lambda a, v: strays.append(a))
     mpu.pc = 0xC800
+    mpu.p |= flags
     mpu.stPush(0x02)
     mpu.stPush(0xFF)
     sp = mpu.sp
@@ -194,4 +195,6 @@ check("... and one that goes", NOCLIP in shots[0], shots[0])
 for s in (1, 7):
     ran, _, _ = run("34", slot=4, other=s)
     check("another card in slot %d that uses $C800 as well" % s, ran == [M, "dpinfo", M])
+ran, _, _ = run("1234", clip=319, flags=MPU.DECIMAL | MPU.CARRY)
+check("started from the Monitor, with every flag set that $48 may hold", ran == [M, "dpplay2", M, "dpsetup", M, "dpinfo", M], ran)
 print("dpmenu: all checks passed (%d bytes on the card, %d more with Wi-Fi)" % tuple(len(x) for x in make_programs.image()))

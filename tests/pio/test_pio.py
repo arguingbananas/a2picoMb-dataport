@@ -278,7 +278,7 @@ def test_programs(fw, ring):
     """$C53F shows the card's own programs in place of the clip."""
     base, n = fw.sym["dp_programs"]
     programs = bytes(fw.uc.mem_read(base, n))
-    check(n % 1024 == 0 and base % 1024 == 0 and programs[:1] == b"\xA2", "the programs: %d whole KB" % (n // 1024))
+    check(n % 1024 == 0 and base % 1024 == 0 and programs[:1] == b"\xD8", "the programs: %d whole KB" % (n // 1024))
     claim(fw)
     block = fw.get("dp_rd") % 64
     fw.cycle(0xC53F)
