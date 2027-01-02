@@ -258,7 +258,7 @@ static void test_sha(void) {
 }
 
 int main(void) {
-    CHECK(dp_info.features == (DP_FEATURE_WIFI | DP_FEATURE_UPDATES) && dp_info.update[0] == (300 & 0xFF) && dp_info.update[1] == 300 >> 8,
+    CHECK(dp_info.features == (DP_FEATURE_WIFI | DP_FEATURE_UPDATES | DP_FEATURE_COMMANDS) && dp_info.update[0] == (300 & 0xFF) && dp_info.update[1] == 300 >> 8,
           "$Cn15, $Cn18: Wi-Fi, updates and their version");
     test_sha();
     srand(1);

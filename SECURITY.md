@@ -26,7 +26,9 @@ branch is supported.
 - **The Wi-Fi build (experimental, not in releases) trusts its network.** Anyone on it can send clips and
   live streams to TCP port 6502, with no password and no encryption, and so change what a player on the
   Apple II shows; a clip is checked as above, a live stream not at all, so a player must not trust what
-  is in it. The network can't be changed from the network, only over USB. The Wi-Fi password is kept in
+  is in it. The network can't be changed from the network, only over USB or by a program on
+  the Apple II: any program there can make the card forget its network or join another (`dataport/dp_cmd.h`), but none can
+  read the password back, and the card wipes what it was sent after each command and at Ctrl-Reset. The Wi-Fi password is kept in
   the card's flash unencrypted: anyone with the card in hand can read it out. `dpwifi.py forget` erases
   it. The card also answers pings and mDNS (its name). Don't open port 6502 to the internet.
 - **Updates over Wi-Fi (`A2PICOMB_OTA`, experimental, not in releases) trust one key.** The card takes a firmware from the

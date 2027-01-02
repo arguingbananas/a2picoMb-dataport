@@ -6,7 +6,7 @@ SRC := test_mb_core.c stubs.c $(ROOT)/mb_core/src/mb_core.c $(ROOT)/mb_core/src/
        $(ROOT)/mb_core/src/ssi263.c $(ROOT)/mb_core/src/ssi263_synth.c $(ROOT)/mb_core/src/ayumi.c
 
 DP_SRC := test_dataport.c $(ROOT)/dataport/dataport.c $(ROOT)/dataport/clipdec.c
-DPNET_SRC := test_dp_net.c $(ROOT)/dataport/dp_net.c $(ROOT)/dataport/dataport.c $(ROOT)/dataport/clipdec.c
+DPNET_SRC := test_dp_net.c $(ROOT)/dataport/dp_net.c $(ROOT)/dataport/dp_cmd.c $(ROOT)/dataport/dataport.c $(ROOT)/dataport/clipdec.c
 
 # The replay test uses the real AY synthesis (ay_audio.c) in place of stubs.c's stand-in. Its output
 # is compared bit for bit, so floating point must not be contracted into fused multiply-adds, which

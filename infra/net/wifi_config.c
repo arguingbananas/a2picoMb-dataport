@@ -41,6 +41,15 @@ static int unhex(const char **line, char *out, int max) {
     return n;
 }
 
+// The rest of a line: a password in hex, or - for none
+static bool password(const char *line, char pass[WIFI_PASS_MAX + 1]) {
+    if (strcmp(line, "-") == 0) {
+        pass[0] = 0;
+        return true;
+    }
+    return unhex(&line, pass, WIFI_PASS_MAX) >= 8 && *line == 0;
+}
+
 wifi_cmd_t wifi_parse(const char *line, wifi_network_t *net) {
     if (strncmp(line, "wifi ", 5) != 0) {
         return WIFI_CMD_NONE;
@@ -60,11 +69,75 @@ wifi_cmd_t wifi_parse(const char *line, wifi_network_t *net) {
     if (unhex(&line, net->ssid, WIFI_SSID_MAX) < 1 || *line++ != ' ') {
         return WIFI_CMD_BAD;
     }
-    if (strcmp(line, "-") == 0) {
-        return WIFI_CMD_SET;
+    return password(line, net->pass) ? WIFI_CMD_SET : WIFI_CMD_BAD;
+}
+
+wifi_cmd_t wifi_parse_slot(const char *line, const wifi_heard_t *heard, wifi_network_t *net) {
+    if (strcmp(line, "wifi scan") == 0) {
+        return WIFI_CMD_SCAN;
     }
-    int n = unhex(&line, net->pass, WIFI_PASS_MAX);
-    return n >= 8 && *line == 0 ? WIFI_CMD_SET : WIFI_CMD_BAD;
+    if (strncmp(line, "wifi pick ", 10) == 0) {
+        int k = digit(line[10]);
+        if (k < 0 || k >= heard->n || line[11] != ' ') {
+            return WIFI_CMD_BAD;
+        }
+        memset(net, 0, sizeof *net);
+        strcpy(net->ssid, heard->list[k].ssid);
+        return password(line + 12, net->pass) && (net->pass[0] || !heard->list[k].locked) ? WIFI_CMD_SET : WIFI_CMD_BAD;
+    }
+    wifi_cmd_t cmd = wifi_parse(line, net);
+    return cmd == WIFI_CMD_NONE ? WIFI_CMD_BAD : cmd;
+}
+
+void wifi_heard_add(wifi_heard_t *heard, const uint8_t *ssid, uint32_t len, int rssi, bool locked) {
+    if (len < 1 || len > WIFI_SSID_MAX || memchr(ssid, 0, len)) {
+        return;                             // hidden, or not a name we can keep
+    }
+    int at = 0, from = heard->n;
+    for (int i = 0; i < heard->n; i++) {
+        if (strlen(heard->list[i].ssid) == len && memcmp(heard->list[i].ssid, ssid, len) == 0) {
+            if (rssi <= heard->list[i].rssi) {
+                return;
+            }
+            from = i;                       // another of its access points, and a stronger one
+        }
+    }
+    while (at < heard->n && heard->list[at].rssi >= rssi) {
+        at++;
+    }
+    if (at == WIFI_HEARD_MAX) {
+        return;
+    }
+    if (from == heard->n) {
+        if (heard->n < WIFI_HEARD_MAX) {
+            heard->n++;
+        } else {
+            from--;                         // the weakest makes room
+        }
+    }
+    memmove(&heard->list[at + 1], &heard->list[at], (size_t)(from - at) * sizeof heard->list[0]);
+    memset(&heard->list[at], 0, sizeof heard->list[0]);
+    memcpy(heard->list[at].ssid, ssid, len);
+    heard->list[at].rssi = (int16_t)rssi;
+    heard->list[at].locked = locked;
+}
+
+void wifi_shown(char out[WIFI_SSID_MAX + 1], const char *ssid) {
+    int i = 0;
+    for (; i < WIFI_SSID_MAX && ssid[i]; i++) {
+        out[i] = ssid[i] >= 32 && ssid[i] < 127 ? ssid[i] : '?';
+    }
+    out[i] = 0;
+}
+
+void wifi_heard_text(const wifi_heard_t *heard, char text[WIFI_HEARD_TEXT]) {
+    for (int i = 0; i < heard->n; i++) {
+        *text++ = heard->list[i].locked ? '*' : '-';
+        wifi_shown(text, heard->list[i].ssid);
+        text += strlen(text);
+        *text++ = '\r';
+    }
+    *text = 0;
 }
 
 void wifi_record_make(uint8_t record[WIFI_RECORD], const wifi_network_t *net) {

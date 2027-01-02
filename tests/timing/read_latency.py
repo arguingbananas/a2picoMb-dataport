@@ -293,6 +293,12 @@ DP_READS = [
     ("$C0nA upload status", 0x0DA | RW_BIT, {}),
 ]
 
+# Commands from the Apple II (dataport/dp_cmd.h), in Wi-Fi builds only
+CMD_READS = [
+    ("$C0n8 command status", 0x0D8 | RW_BIT, {}),
+    ("$C0n9 answer", 0x0D9 | RW_BIT, {"dp_cmd_text": 0x41}),
+]
+
 STATES = [
     {"name": "no timer due", "underflow": []},
     {"name": "T2 one-shot fires (VIA 0)", "underflow": [(0, 2)]},
@@ -334,6 +340,7 @@ WIFI_BASELINE = {
     "$Cn04 T1C-L": 92, "$Cn05 T1C-H": 89, "$Cn08 T2C-L": 81, "$Cn0D IFR": 99,
     "$C0nE stream byte": 74, "$C800 window": 76, "$Cn10 ID": 71, "$C0n2 block ready": 77,
     "$C0nA upload status": 74, "$CC00 window (Core 1)": 82,
+    "$C0n8 command status": 88, "$C0n9 answer": 97,
 }
 
 # Every piece of beginning and ending a network upload (dp_net_req, by dataport.h's DP_REQ_*), with
@@ -448,7 +455,7 @@ def main():
         via_worst = ordinary + max(0, max_extra_seen)
         print("  data port reads: worst with no timer due, then with any timer due (the same --limit),")
         print("  and against the slowest Mockingboard read above (%d, reported only):" % via_worst)
-        for name, word, pokes in DP_READS:
+        for name, word, pokes in DP_READS + (CMD_READS if wifi else []):
             label = name
             if name == "$C800 window" and "dpw_init" in b.sym:
                 # A2PICOMB_DMA_WINDOW: DMA answers $C800-$CBFF, so Core 1 must push nothing for it,

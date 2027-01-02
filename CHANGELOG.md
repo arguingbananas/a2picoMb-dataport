@@ -10,6 +10,8 @@ data port revision. a2picoMb's own changes are in its
   could stop the card until the power was switched off. It now waits until the card has finished.
 - New: programs on the Apple II can read the firmware's version, whether it has Wi-Fi, and the largest clip it takes
   (`$Cn14-$Cn3F`, see the README). `tools/dpinfo` finds the card's slot and shows them.
+- New, in Wi-Fi builds only: choose the card's Wi-Fi network on the Apple II itself, with no USB cable. `tools/dpsetup` lists
+  the networks the card hears and takes the password from the Apple II's keyboard.
 - Built with the Raspberry Pi Pico SDK 2.3.1 (was 2.2.0): fixes in its timers, and newer Wi-Fi and Bluetooth drivers.
 
 ## 2026-12-11-dp4

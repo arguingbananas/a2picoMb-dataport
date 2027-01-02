@@ -385,7 +385,8 @@ These are a2picoMb-dataport's, not upstream a2picoMb's.
   at any point; an upload by the 6502 at the same time; live streams with a fast and a slow reader,
   their end and their breaking off), and its settings (the USB commands and the record in flash). The
   mb_core tests also run a second time with that build's Core 1 steps (`test_mb_core_wifi`). The radio
-  and lwIP themselves (`infra/net/wifi.c`) are only tested on the card.
+  and lwIP themselves (`infra/net/wifi.c`) are only tested on the card. `test_dp_net.c` also sends commands as the
+  Apple II does (`dataport/dp_cmd.c`), and `tools/sim_dpsetup.py` runs the setup program against that code.
 - **`tests/host/test_ota.c`** (run by `make -C tests/host`): updates over Wi-Fi (`infra/ota/ota_update.c`) into a
   pretend flash, with Monocypher checking real signatures: one that goes well, every kind that must be refused
   (another key, a damaged signature, piece or length, an older version, too big, too often, while the Apple II uses the card), and

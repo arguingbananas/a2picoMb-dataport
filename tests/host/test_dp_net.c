@@ -431,8 +431,87 @@ static void test_between_pieces(void) {
     good_clip();
 }
 
+/* What the Apple II sees of a command: begin, send, run; Core 0's turn is dp_cmd_take() */
+static const char *line;
+static void begin(void) { wr(0xD, DP_CMD_BEGIN); CHECK(rd(8) == DP_CMD_BUSY, "busy until Core 0 has looked"); CHECK(!dp_cmd_take(&line), "nothing to run yet"); }
+static void type(const char *s) { while (*s) wr(0xC, *s++); }
+static bool wiped(void) { for (int i = 0; i <= DP_CMD_MAX; i++) if (dp_cmd_line[i]) return false; return dp_cmd_len == 0; }
+
+static void test_commands(void) {
+    CHECK(rd(8) == DP_CMD_IDLE && rd(9) == 0 && !dp_cmd_take(&line), "idle at first");
+    type("wifi status");
+    CHECK(wiped(), "characters before a begin are ignored");
+    wr(0xD, DP_CMD_RUN);
+    CHECK(dp_cmd_take(&line) && !line, "nothing to run");
+    dp_cmd_finish(DP_CMD_REFUSED, "no");
+    CHECK(rd(8) == DP_CMD_REFUSED && rd(9) == 'n' && rd(9) == 'o' && rd(9) == 0 && rd(9) == 0, "refused, with its reason");
+    begin();
+    CHECK(rd(8) == DP_CMD_TYPING && rd(9) == 0, "the old answer is gone");
+    type("hello");
+    CHECK(rd(9) == 0 && rd(8) == DP_CMD_TYPING, "what was sent can't be read back");
+    wr(0xD, DP_CMD_RUN);
+    type("x");
+    CHECK(rd(8) == DP_CMD_BUSY && rd(9) == 0, "busy");
+    CHECK(dp_cmd_take(&line) && line && !strcmp(line, "hello"), "the command arrives");
+    type("y");
+    CHECK(!strcmp(line, "hello") && !dp_cmd_take(&line), "... once, and isn't changed while it runs");
+    dp_cmd_finish(DP_CMD_OK, "world");
+    CHECK(wiped() && rd(8) == DP_CMD_OK, "done, and wiped");
+    dp_cmd_finish(DP_CMD_REFUSED, "late");
+    CHECK(rd(8) == DP_CMD_OK && rd(9) == 'w', "one answer for a command");
+    type("z");
+    CHECK(wiped(), "characters after the answer are ignored");
+
+    for (int how = 0; how < 4; how++) {                        /* cancelled by the program (3, 0), a new begin or Ctrl-Reset */
+        begin();
+        type("secret");
+        if (how == 3) dp_cmd_cancel();
+        else wr(0xD, how == 0 ? DP_CMD_CANCEL : how == 1 ? 0 : DP_CMD_BEGIN);
+        CHECK(!dp_cmd_take(&line) && wiped() && rd(8) == (how == 2 ? DP_CMD_TYPING : DP_CMD_IDLE), "cancelled and wiped (%d)", how);
+    }
+    begin();                                                   /* cancelled while it runs: its answer is for nobody */
+    type("scan");
+    wr(0xD, DP_CMD_RUN);
+    CHECK(dp_cmd_take(&line) && line, "runs");
+    wr(0xD, DP_CMD_CANCEL);
+    dp_cmd_finish(DP_CMD_OK, "late");
+    CHECK(rd(8) == DP_CMD_BUSY && rd(9) == 0, "the answer comes too late");
+    CHECK(!dp_cmd_take(&line) && rd(8) == DP_CMD_IDLE && rd(9) == 0, "idle again");
+    begin();                                                   /* run and cancel between two of Core 0's looks */
+    type("wifi forget");
+    wr(0xD, DP_CMD_RUN); wr(0xD, DP_CMD_CANCEL);
+    CHECK(!dp_cmd_take(&line) && wiped(), "cancelled before it ran");
+    wr(0xD, DP_CMD_BEGIN); wr(0xD, DP_CMD_RUN);
+    CHECK(dp_cmd_take(&line) && !line, "run without waiting for the begin");
+    dp_cmd_finish(DP_CMD_REFUSED, "");
+
+    for (int n = DP_CMD_MAX - 1; n <= DP_CMD_MAX + 300; n += n > DP_CMD_MAX ? 299 : 1) {
+        begin();
+        for (int i = 0; i < n; i++) wr(0xC, 'a');
+        wr(0xD, DP_CMD_RUN);
+        CHECK(dp_cmd_take(&line) && (n <= DP_CMD_MAX ? line && strlen(line) == (size_t)n : !line), "%d characters", n);
+        dp_cmd_finish(DP_CMD_OK, "");
+    }
+    static char big[2000];
+    memset(big, 'b', sizeof big - 1);
+    begin(); type("q"); wr(0xD, DP_CMD_RUN); dp_cmd_take(&line);
+    dp_cmd_finish(DP_CMD_OK, big);
+    int got = 0;
+    while (rd(9) == 'b') got++;
+    CHECK(got == DP_CMD_ANSWER - 1 && rd(9) == 0, "a long answer is cut, and ends (%d)", got);
+    srand(7);                                                  /* stray writes never make a command */
+    int ran = 0;
+    for (int i = 0; i < 200000; i++) {
+        wr(0xC + rand() % 2, rand());
+        if (rand() % 3 == 0 && dp_cmd_take(&line)) { ran += line && !strncmp(line, "wifi", 4); dp_cmd_finish(DP_CMD_OK, ""); }
+    }
+    CHECK(ran == 0, "stray writes");
+    wr(0xD, DP_CMD_CANCEL); dp_cmd_take(&line);
+}
+
 int main(void) {
-    CHECK(dp_info.features == DP_FEATURE_WIFI && !dp_info.update[0] && !dp_info.update[1], "$Cn15: Wi-Fi, no updates");
+    test_commands();
+    CHECK(dp_info.features == (DP_FEATURE_WIFI | DP_FEATURE_COMMANDS) && !dp_info.update[0] && !dp_info.update[1], "$Cn15: Wi-Fi, no updates");
     test_between_pieces();
     test_upload();
     test_refused();
