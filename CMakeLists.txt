@@ -55,6 +55,10 @@ option(A2PICOMB_DMA_WINDOW "Serve the data port's $C800-$CBFF window by DMA (dat
 # the network, for boards with the radio. Builds a2picoMb-USB-DEV-DP-WIFI_<VERSION>.uf2. Needs the data port.
 option(A2PICOMB_WIFI "Add Wi-Fi uploads and live streaming to the data port (data port builds)" OFF)
 
+# The SSI-263's voice, set to be understood rather than to sound like the chip (mb_core/src/ssi263_synth.c). Any build;
+# its file name gets -CLEAR.
+option(A2PICOMB_CLEAR_SPEECH "Speech that is easier to understand, and less like the real SSI-263" OFF)
+
 # Test registers: the Apple II reads the PHI0 cycle counter at $Cn90-$Cn93 (tests/hardware/phi0test.s).
 option(A2PICOMB_PHI0_TESTREGS "Let the Apple II read the PHI0 cycle counter at $Cn90-$Cn93 (for tests)" OFF)
 option(USB_DEV_SELFTEST "Build standalone USB Audio Device self-test firmware (a2picoMb-USB-DEV-TEST_<VERSION>.uf2)" ON)
@@ -76,6 +80,10 @@ function(a2picomb_configure_target tgt backend enable_mock)
             ${CMAKE_CURRENT_SOURCE_DIR}/infra/audio
             ${CMAKE_CURRENT_SOURCE_DIR}/infra/bt
             )
+
+    if (A2PICOMB_CLEAR_SPEECH)
+        target_compile_definitions(${tgt} PRIVATE A2PICOMB_CLEAR_SPEECH=1)
+    endif ()
 
     pico_enable_stdio_uart(${tgt} 0)
 
@@ -251,7 +259,11 @@ endfunction()
 
 # Bluetooth A2DP Source firmware (a2picoMb-BT_<VERSION>.uf2)
 if (A2PICOMB_AUDIO_BACKEND STREQUAL "BTSTACK" OR A2PICOMB_AUDIO_BACKEND STREQUAL "ALL")
-    set(BT_TARGET_NAME "${PROJECT_NAME}-BT_${VERSION}")
+    set(BT_TARGET_NAME "${PROJECT_NAME}-BT")
+    if (A2PICOMB_CLEAR_SPEECH)
+        string(APPEND BT_TARGET_NAME "-CLEAR")
+    endif ()
+    string(APPEND BT_TARGET_NAME "_${VERSION}")
     a2picomb_configure_target(${BT_TARGET_NAME} "BTSTACK" OFF)
 
     # Standalone mock-speech unit test firmware (a2picoMb-BT_<VERSION>_test.uf2)
@@ -274,6 +286,9 @@ if (A2PICOMB_AUDIO_BACKEND STREQUAL "USB_DEVICE" OR A2PICOMB_AUDIO_BACKEND STREQ
         if (A2PICOMB_OTA)
             string(APPEND USB_DEV_TARGET_NAME "-OTA")
         endif ()
+    endif ()
+    if (A2PICOMB_CLEAR_SPEECH)
+        string(APPEND USB_DEV_TARGET_NAME "-CLEAR")
     endif ()
     string(APPEND USB_DEV_TARGET_NAME "_${VERSION}")
     a2picomb_configure_target(${USB_DEV_TARGET_NAME} "USB_DEVICE" OFF)

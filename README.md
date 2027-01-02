@@ -188,6 +188,11 @@ come out wrong, and please open an issue. Add `-DA2PICOMB_WIFI=ON` for the Wi-Fi
 USB-DEV firmware, or use `-DA2PICOMB_AUDIO_BACKEND=BTSTACK` for the Bluetooth one (without the data
 port). `tests/README.md` describes all the tests.
 
+**Clearer speech:** `-DA2PICOMB_CLEAR_SPEECH=ON` (any variant; the file name gets `-CLEAR`) changes 14 settings of the emulated
+SSI-263 so that its words are easier to understand, and less like the real chip's. It changes every program that uses
+the speech chip, and speech is about a quarter quieter. A speech recognizer got about 10% of the words of 48 test sentences wrong instead of 17%, on a computer, with sounds
+chosen for it by a2kit's `speech.py`; older Mockingboard software hasn't been tried with it.
+
 `-DA2PICOMB_OTA=ON`, with the Wi-Fi variant, is described under "Updates over Wi-Fi" above.
 
 `-DA2PICOMB_CRASH_REPORT=ON` (USB builds) makes the card restart by itself after a crash or a hang, and say

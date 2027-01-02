@@ -14,22 +14,47 @@
 #define SSI263_PI                3.14159265358979323846f
 #define SSI263_NOMINAL_FILTER_HZ 20000.0f
 
-#define SSI263_VOICED_GAIN       0.90f
-#define SSI263_NOISE_GAIN        0.14f
-#define SSI263_NOISE_LP_COEF     0.20f
 #define SSI263_OUTPUT_LP_COEF    0.52f
-#define SSI263_FRIC_LP_COEF      0.23f
-#define SSI263_OUTPUT_GAIN       14.50f
 #define SSI263_SOURCE_BREAK_HZ   50.0f
-#define SSI263_NASAL_F2_BW_HZ    200.0f
 #define SSI263_FRIC_BW_HZ        450.0f
-#define SSI263_FRIC_F5_HZ        2800.0f
 #define SSI263_FRIC_F5_BW_HZ     800.0f
-#define SSI263_LEVEL_TAU_SEC     0.0025f
 #define SSI263_ATTACK_TAU_SEC    0.002f
 #define SSI263_RELEASE_TAU_SEC   0.004f
 
-static const float s_bandwidth_hz[3] = { 50.0f, 80.0f, 120.0f };
+#if A2PICOMB_CLEAR_SPEECH
+// Easier to understand, and less like the chip: found by a search that a speech recognizer scored (README, "Clearer speech")
+#define SSI263_VOICED_GAIN       0.675f
+#define SSI263_NOISE_GAIN        0.105f
+#define SSI263_NOISE_LP_COEF     0.4f
+#define SSI263_FRIC_LP_COEF      0.2875f
+#define SSI263_OUTPUT_GAIN       7.25f
+#define SSI263_NASAL_F2_BW_HZ    400.0f
+#define SSI263_FRIC_F5_HZ        4725.0f
+#define SSI263_LEVEL_TAU_SEC     0.00338f
+#define SSI263_BW1_HZ            25.0f
+#define SSI263_FRIC_F5_Z         0.165f
+#define SSI263_FRIC_F5_BRIGHT    0.1f
+#define SSI263_FRIC_F5_DULL      0.01f
+#define SSI263_VOICE_BAR         0.175f
+#define SSI263_F1_GLIDE          1.125f
+#else
+#define SSI263_VOICED_GAIN       0.90f
+#define SSI263_NOISE_GAIN        0.14f
+#define SSI263_NOISE_LP_COEF     0.20f
+#define SSI263_FRIC_LP_COEF      0.23f
+#define SSI263_OUTPUT_GAIN       14.50f
+#define SSI263_NASAL_F2_BW_HZ    200.0f
+#define SSI263_FRIC_F5_HZ        2800.0f
+#define SSI263_LEVEL_TAU_SEC     0.0025f
+#define SSI263_BW1_HZ            50.0f
+#define SSI263_FRIC_F5_Z         0.22f
+#define SSI263_FRIC_F5_BRIGHT    0.05f
+#define SSI263_FRIC_F5_DULL      0.00f
+#define SSI263_VOICE_BAR         0.35f
+#define SSI263_F1_GLIDE          2.25f
+#endif
+
+static const float s_bandwidth_hz[3] = { SSI263_BW1_HZ, 80.0f, 120.0f };
 
 static inline float clampf(float v, float lo, float hi) {
     if (v < lo) return lo;
@@ -166,7 +191,7 @@ static void ssi263_glide_formants(ssi263_t *ssi, const ssi263_phoneme_spec_t *sp
 
     uint8_t art = (ssi->regs[SSI263_REG_CTRLAMP] >> 4) & 0x07;
     float base_coef = ssi->art_coef[art];
-    float f1_coef = clampf(base_coef * 2.25f, 0.0f, 1.0f);
+    float f1_coef = clampf(base_coef * SSI263_F1_GLIDE, 0.0f, 1.0f);
     ssi->f_cur[0] += f1_coef * (target[0] - ssi->f_cur[0]);
     ssi->f_cur[1] += base_coef * (target[1] - ssi->f_cur[1]);
     ssi->f_cur[2] += base_coef * (target[2] - ssi->f_cur[2]);
@@ -239,7 +264,7 @@ float ssi263_render_sample(ssi263_t *ssi) {
             }
         } else {
             if (frac < 0.45f) {
-                voiced_target *= 0.35f;
+                voiced_target *= SSI263_VOICE_BAR;
             } else if (spec == &ssi263_phonemes[0x25] && frac < 0.56f) {
                 fric_target = 0.40f;
             }
@@ -285,7 +310,7 @@ float ssi263_render_sample(ssi263_t *ssi) {
                                                &ssi->fric_y1, &ssi->fric_y2);
         float fric_f5 = ssi263_biquad_resonate(noise, SSI263_FRIC_F5_HZ * scale, ssi->fric_f5_r, fs,
                                                &ssi->fric_f5_y1, &ssi->fric_f5_y2);
-        float w_f5 = (spec == &ssi263_phonemes[0x2F]) ? 0.22f : (spec->bright_fric ? 0.05f : 0.00f);
+        float w_f5 = (spec == &ssi263_phonemes[0x2F]) ? SSI263_FRIC_F5_Z : (spec->bright_fric ? SSI263_FRIC_F5_BRIGHT : SSI263_FRIC_F5_DULL);
         float fric_mix = fric_f2 + w_f5 * fric_f5;
         ssi->fric_lp += SSI263_FRIC_LP_COEF * (fric_mix - ssi->fric_lp);
         ssi->fric_lp2 += SSI263_FRIC_LP_COEF * (ssi->fric_lp - ssi->fric_lp2);
