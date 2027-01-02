@@ -72,11 +72,13 @@ prompt, with the card in slot 5:
     X=PEEK(53247): X=PEEK(50495): CALL 51200
 
 (For another slot, the second number is 49215 + 256 * the slot. In the Monitor: `CFFF`, `C53F`, `C800G`.) A menu comes up: play
-the clip on the card, Wi-Fi setup (in Wi-Fi builds), about this card, quit. Things to know:
+the clip on the card, Wi-Fi setup (in Wi-Fi builds), about this card, start a2kit, quit. Things to know:
 
 - **It uses memory from `$2000` to `$8FFF`**, and page 3: save the BASIC program you are working on first.
 - A clip plays once, without its music: the notes aren't in the clip. Ctrl-Reset stops it.
 - The clip has to be on the card already, over Wi-Fi or through the Apple II. It is gone when the power is switched off.
+- **Start a2kit** does what booting `a2kit-boot.dsk` does ([a2kit](https://github.com/arguingbananas/a2kit) 2.2.0's receiver,
+  115200 baud, Super Serial Card in slot 2), and like it takes over the machine: reboot to get back to BASIC.
 - With an 80-column card, go back to 40 columns first.
 
 Clips are uploaded over the Apple II bus; the card checks each one's header and CRC-32 before using

@@ -1,6 +1,6 @@
 # Once a week: is there something newer of what Dependabot can't see? If so, opens an issue, once for each version
 # (closing it is the way to say no). Covers Monocypher (copied into third_party/), the Pico SDK (with TinyUSB, lwIP,
-# the CYW43 driver and BTstack in it), the a2pico library, a2picoMb itself and actionlint. ayumi and the speech code
+# the CYW43 driver and BTstack in it), the a2pico library, a2picoMb itself, a2kit's receiver and actionlint. ayumi and the speech code
 # come with a2picoMb.
 # GitHub stops scheduled workflows after 60 days without a commit in the repository, and says so by e-mail; it can
 # be switched on again, or run by hand, in the Actions tab.
@@ -51,6 +51,13 @@ jobs:
           release "Pico SDK" raspberrypi/pico-sdk "$(sed -n 's/^ *- name: Pico SDK //p' .github/workflows/release.yml)"
           release a2picoMb shunkita/a2picoMb "$(sed -n 's/^set(VERSION "\([^"]*\)".*/\1/p' CMakeLists.txt)"
           release actionlint rhysd/actionlint "$(sed -n 's/^ *- name: actionlint \([0-9.]*\) .*/\1/p' .github/workflows/ci.yml)"
+          # a2kit: only if its receiver isn't the one the card carries
+          tag=$(gh api repos/arguingbananas/a2kit/releases/latest --jq .tag_name) || tag=
+          if [ -z "$tag" ] || ! gh api -H "Accept: application/vnd.github.raw" \
+              "repos/arguingbananas/a2kit/contents/boot.bin?ref=$tag" > "$RUNNER_TEMP/boot.bin"; then failed=1
+          elif cmp "$RUNNER_TEMP/boot.bin" tools/a2kit-boot.img; then echo "a2kit: the receiver of $tag is the one we have"
+          else report "a2kit $tag has another receiver than the card" "https://github.com/arguingbananas/a2kit/releases"
+          fi
           # a2pico has no releases: commits since our pin that change more than its README
           pin=$(sed -n 's/^ *GIT_TAG \([0-9a-f]\{40\}\).*/\1/p' CMakeLists.txt)
           theirs=$(gh api "repos/arguingbananas/a2pico/compare/$pin...oliverschmidt:a2pico:main" \

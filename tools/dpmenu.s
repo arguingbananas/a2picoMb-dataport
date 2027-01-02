@@ -25,6 +25,7 @@ PLAY2 = 1
 PLAYD = 2
 SETUP = 3
 INFO  = 4
+A2KIT = 5
 ptr    = $06
 
 start:  lda LAST
@@ -108,6 +109,8 @@ key:    jsr clip                    ; a clip that comes in meanwhile, over Wi-Fi
         cmp #'3' + $80
         beq info
         cmp #'4' + $80
+        beq a2kit
+        cmp #'5' + $80
         bne key
         jsr HOME
         lda #$FF
@@ -125,6 +128,8 @@ setup:  lda wifi
         lda #SETUP
         rts
 info:   lda #INFO
+        rts
+a2kit:  lda #A2KIT                  ; (it doesn't come back)
         rts
 
 ; A = 1 if there is a clip, and its frames are in NFR; else 0. Flags as A
@@ -162,6 +167,6 @@ t_name:   .byte "A2PICOMB-DATAPORT", $0D, $0D, 0
 t_play:   .byte "1 PLAY THE CLIP ON THE CARD", $0D, 0
 t_noclip: .byte "  (NO CLIP ON THE CARD)", $0D, 0
 t_wifi:   .byte "2 WI-FI SETUP", $0D, 0
-t_rest:   .byte "3 ABOUT THIS CARD", $0D, "4 QUIT", $0D, 0
+t_rest:   .byte "3 ABOUT THIS CARD", $0D, "4 START A2KIT", $0D, "5 QUIT", $0D, 0
 t_bad:    .byte $0D, "THE CLIP IS DAMAGED", $0D, 0
         .assert * - texts <= 256, error, "the texts are reached with X"
